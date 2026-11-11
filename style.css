@@ -1,0 +1,54 @@
+/* SIMETRI OJK DIY - Enterprise Styling */
+@layer base {
+  html, body {
+    width: 100vw;
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  }
+  body {
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .pb-safe { padding-bottom: max(env(safe-area-inset-bottom, 0px), 16px); }
+  .pt-safe { padding-top: max(env(safe-area-inset-top, 0px), 12px); }
+}
+
+::-webkit-scrollbar { display: none; }
+* { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* Laser Sweep Animation */
+@keyframes scanLaser {
+  0% { transform: translateY(0px); opacity: 0.8; }
+  50% { transform: translateY(160px); opacity: 1; }
+  100% { transform: translateY(0px); opacity: 0.8; }
+}
+
+.laser-sweep-anim {
+  animation: scanLaser 2.2s ease-in-out infinite;
+}
+
+/* Html5Qrcode Reader Customization */
+#reader {
+  width: 100% !important;
+  height: 100% !important;
+  border: none !important;
+}
+#reader video {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  border-radius: 1rem;
+}
+#reader__scan_region {
+  border: none !important;
+}
+#reader__dashboard {
+  display: none !important;
+}
+
+.modal-overlay {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}

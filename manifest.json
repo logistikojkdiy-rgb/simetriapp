@@ -1,0 +1,22 @@
+{
+  "name": "SIMETRI OJK DIY Enterprise",
+  "short_name": "SIMETRI",
+  "description": "Sistem Inspeksi, Manajemen, & Evaluasi Terpadu Rekam Inventaris",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f9f9ff",
+  "theme_color": "#7d1022",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "https://lh3.googleusercontent.com/aida/ALJJyrAjvmupNwHbumqK0P7H8FKIHW5gI3GXM1I0FFDyOLy2DmeTFi1A168-0P2FD6pH8kzDm-FO2fjMAG8P6wMjv4MguRKgDAwct2j63I7MKmo0XJrGU0xA-d3pbZDi_IT1738X06xWTcIZvVP_-fBKrga5m_vJCZJXlP8Pl4Tc0wXxk_Irkb5GYGRn7pIbVg7PrS97xqfOFzAAbW8M54OYPqp_tNO2eEO51a6S-EkBqgmd",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "https://lh3.googleusercontent.com/aida/ALJJyrAjvmupNwHbumqK0P7H8FKIHW5gI3GXM1I0FFDyOLy2DmeTFi1A168-0P2FD6pH8kzDm-FO2fjMAG8P6wMjv4MguRKgDAwct2j63I7MKmo0XJrGU0xA-d3pbZDi_IT1738X06xWTcIZvVP_-fBKrga5m_vJCZJXlP8Pl4Tc0wXxk_Irkb5GYGRn7pIbVg7PrS97xqfOFzAAbW8M54OYPqp_tNO2eEO51a6S-EkBqgmd",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
