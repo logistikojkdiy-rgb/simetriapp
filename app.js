@@ -953,6 +953,7 @@
   }
 
   function render(animate) {
+    if (!state.user) return;
     const views = {
       home: viewHome,
       rooms: viewRooms,
