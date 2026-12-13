@@ -203,14 +203,32 @@ textarea.control { padding: 11px 13px; min-height: 86px; resize: vertical; }
 }
 .toast {
   pointer-events: auto;
+  position: relative;
+  overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--border);
   border-left: 4px solid var(--accent);
   border-radius: var(--radius-md);
-  padding: 11px 14px;
+  padding: 11px 14px 14px;
   box-shadow: var(--shadow-md);
-  animation: viewMorphIn 0.22s var(--ease-morph) both;
+  animation: viewMorphIn 0.24s var(--ease-morph) both;
 }
+.toast::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--accent);
+  opacity: 0.28;
+  transform-origin: left center;
+  animation: toastDrain 3.6s linear forwards;
+}
+.toast.ok::after { background: var(--ok); }
+.toast.warn::after { background: var(--warn); }
+.toast.danger::after { background: var(--danger); }
+@keyframes toastDrain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 .toast.ok { border-left-color: var(--ok); }
 .toast.warn { border-left-color: var(--warn); }
 .toast.danger { border-left-color: var(--danger); }
@@ -480,8 +498,24 @@ textarea.control { padding: 11px 13px; min-height: 86px; resize: vertical; }
 .catalog-code { font-size: 11px; color: var(--ink-muted); font-family: ui-monospace, monospace; }
 .catalog-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: auto; padding-top: 6px; font-size: 11px; color: var(--ink-muted); }
 .chip-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
-.chip-btn { border: 1px solid var(--border); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
-.chip-btn.active { background: var(--primary); color: #ffffff; border-color: var(--primary); }
+.chip-btn { border: 1px solid var(--border); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 7px 13px; font-size: 12px; font-weight: 600; cursor: pointer; transition: transform 0.16s var(--ease-morph), background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease; }
+.chip-btn:hover { background: var(--surface-subtle); }
+.chip-btn:active { transform: scale(0.95); }
+.chip-btn.active { background: var(--accent); color: #ffffff; border-color: var(--accent); box-shadow: 0 4px 12px rgba(125, 16, 34, 0.22); }
+.card, .m-card, .quick-tile { transition: transform 0.2s var(--ease-morph), box-shadow 0.2s var(--ease-morph); }
+.quick-tile:active, .catalog-card:active { transform: scale(0.97); }
+.notif-btn { position: relative; gap: 6px; }
+.notif-badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--danger); color: #ffffff; font-size: 10px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
+.notif-list { display: grid; gap: 8px; }
+.notif-item { padding: 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); transition: background-color 0.18s ease, transform 0.18s var(--ease-morph); }
+.notif-item.unread { background: var(--accent-soft); border-color: var(--accent-border); }
+.notif-item-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+.notif-item h4 { margin: 0 0 4px; font-size: 13px; }
+.notif-item p { margin: 0; font-size: 12px; color: var(--ink-muted); }
+.inline-loader { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 28px 16px; text-align: center; color: var(--ink-muted); font-size: 13px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+}
 .live-dot { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; color: var(--ok); }
 .live-dot::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 @media (max-width: 900px) { .catalog-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

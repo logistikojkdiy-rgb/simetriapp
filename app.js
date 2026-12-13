@@ -28,7 +28,8 @@
     profile: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
     search: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
     meep: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>',
-    logbook: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8M8 11h8"/></svg>'
+    logbook: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8M8 11h8"/></svg>',
+    bell: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>'
   };
 
   const ROLE_LABELS = {
@@ -41,7 +42,7 @@
 
   const ACCESS = {
     super_admin: ["home", "rooms", "scan", "meep", "logbook", "activity", "media", "dbr", "catalog", "monitor", "users", "admin", "profile"],
-    supervisor: ["home", "rooms", "scan", "meep", "logbook", "activity", "media", "dbr", "catalog", "monitor", "profile"],
+    supervisor: ["home", "rooms", "scan", "meep", "logbook", "activity", "media", "dbr", "catalog", "monitor", "users", "profile"],
     petugas: ["home", "rooms", "scan", "meep", "logbook", "activity", "media", "catalog", "profile"],
     teknisi_meep: ["home", "meep", "scan", "logbook", "activity", "profile"],
     viewer: ["home", "rooms", "meep", "dbr", "catalog", "monitor", "profile"]
@@ -119,6 +120,8 @@
     logbookList: [],
     logbookQuery: "",
     logbookCategory: "",
+    notifications: [],
+    unreadNotifCount: 0,
     usersList: [],
     userQuery: "",
     auditLogs: [],
@@ -657,8 +660,25 @@
   }
 
   async function loadInitialData() {
-    await Promise.allSettled([loadSummary(), loadRooms(), loadActiveScanSession()]);
+    await Promise.allSettled([loadSummary(), loadRooms(), loadActiveScanSession(), loadUnreadNotifCount()]);
     render();
+  }
+
+  async function loadUnreadNotifCount() {
+    try {
+      const { count, error } = await state.sb
+        .from("notifikasi_sistem")
+        .select("id", { count: "exact", head: true })
+        .eq("dibaca", false);
+      if (!error) {
+        state.unreadNotifCount = Number(count || 0);
+        const topBadge = $("topNotifBadge");
+        if (topBadge) {
+          topBadge.textContent = String(state.unreadNotifCount);
+          topBadge.classList.toggle("hidden", state.unreadNotifCount <= 0);
+        }
+      }
+    } catch (_) {}
   }
 
   async function loadSummary() {
@@ -796,7 +816,7 @@
   function scheduleRealtimeRefresh(table) {
     if (state.realtimeTimer) clearTimeout(state.realtimeTimer);
     state.realtimeTimer = setTimeout(async () => {
-      await Promise.allSettled([loadSummary(), loadRooms()]);
+      await Promise.allSettled([loadSummary(), loadRooms(), loadUnreadNotifCount()]);
       if (state.page === "activity" && (table === "pengajuan" || table === "aset")) await loadIssues();
       if (state.page === "catalog" && (table === "aset" || table === "media_aset")) await loadCatalogAssets();
       if (state.page === "media" && (table === "aset" || table === "media_aset")) await loadMissingPhotoAssets();
@@ -860,7 +880,10 @@
             '<button type="button" class="avatar-btn" data-action="route" data-page="profile">' + esc(initials(state.user.nama)) + '</button>' +
             '<div><strong>' + esc(state.user.nama) + '</strong><span>' + esc(ROLE_LABELS[state.user.peran] || state.user.peran) + ' · ' + (navigator.onLine ? "Online" : "Offline") + '</span></div>' +
           '</div>' +
-          '<button type="button" class="btn btn-sm" style="background:rgba(255,255,255,.16);color:#fff" data-action="logout">Keluar</button>' +
+          '<div class="row-actions" style="gap:6px">' +
+            '<button type="button" class="btn btn-sm notif-btn" style="background:rgba(255,255,255,.16);color:#fff" data-action="open-notifications" aria-label="Notifikasi">' + ICONS.bell + (state.unreadNotifCount > 0 ? '<span class="notif-badge">' + state.unreadNotifCount + '</span>' : '') + '</button>' +
+            '<button type="button" class="btn btn-sm" style="background:rgba(255,255,255,.16);color:#fff" data-action="logout">Keluar</button>' +
+          '</div>' +
         '</div>' +
         '<button type="button" class="mobile-search-btn" data-action="global-search">' + ICONS.search + '<span>Cari aset atau ruangan...</span></button>' +
       '</div>'
@@ -1570,9 +1593,9 @@
                     '<td><span class="badge badge-info">' + esc(ROLE_LABELS[u.peran] || u.peran) + '</span></td>' +
                     '<td><span class="badge ' + badgeCls + '">' + esc(u.status) + '</span></td>' +
                     '<td>' +
-                      (u.id !== state.user.id
-                        ? '<button type="button" class="btn btn-outline btn-sm" data-action="open-edit-user" data-id="' + esc(u.id) + '">Atur Peran &amp; Status</button>'
-                        : '<span style="font-size:12px;color:var(--ink-muted)">Akun Anda</span>') +
+                      (u.id !== state.user.id && (state.user.peran === "super_admin" || (u.peran !== "super_admin" && u.peran !== "supervisor"))
+                        ? '<button type="button" class="btn btn-outline btn-sm" data-action="open-edit-user" data-id="' + esc(u.id) + '">Edit Petugas</button>'
+                        : '<span style="font-size:12px;color:var(--ink-muted)">' + (u.id === state.user.id ? "Akun Anda" : "Terlindungi") + '</span>') +
                     '</td>' +
                   '</tr>'
                 );
@@ -1593,9 +1616,9 @@
                   '</div>' +
                   '<div class="row-actions" style="justify-content:space-between">' +
                     '<span class="badge badge-info">' + esc(ROLE_LABELS[u.peran] || u.peran) + '</span>' +
-                    (u.id !== state.user.id
-                      ? '<button type="button" class="btn btn-primary btn-sm" data-action="open-edit-user" data-id="' + esc(u.id) + '">Atur Akses</button>'
-                      : '<span style="font-size:12px;color:var(--ink-muted)">Akun Anda</span>') +
+                    (u.id !== state.user.id && (state.user.peran === "super_admin" || (u.peran !== "super_admin" && u.peran !== "supervisor"))
+                      ? '<button type="button" class="btn btn-primary btn-sm" data-action="open-edit-user" data-id="' + esc(u.id) + '">Edit Petugas</button>'
+                      : '<span style="font-size:12px;color:var(--ink-muted)">' + (u.id === state.user.id ? "Akun Anda" : "Terlindungi") + '</span>') +
                   '</div>' +
                 '</div>'
               );
@@ -2335,16 +2358,23 @@
   function openEditUserModal(uid) {
     const u = state.usersList.find((x) => x.id === uid);
     if (!u) return;
+    const isAdmin = state.user.peran === "super_admin";
     openModal(
-      "Atur Akses Pengguna",
-      u.nama + " (" + u.email + ")",
+      "Edit Data & Akses Pegawai",
+      u.email,
       '<form id="editUserAccessForm" data-id="' + esc(u.id) + '">' +
         '<div class="form-grid">' +
+          '<div class="field span2"><label for="euNama">Nama Lengkap</label><input id="euNama" class="control" value="' + esc(u.nama || "") + '" required></div>' +
+          '<div class="field"><label for="euNip">NIP</label><input id="euNip" class="control" value="' + esc(u.nip || "") + '"></div>' +
+          '<div class="field"><label for="euHp">Nomor HP</label><input id="euHp" class="control" value="' + esc(u.nomor_hp || "") + '"></div>' +
+          '<div class="field"><label for="euJab">Jabatan</label><input id="euJab" class="control" value="' + esc(u.jabatan || "") + '"></div>' +
+          '<div class="field"><label for="euUnit">Unit Kerja</label><input id="euUnit" class="control" value="' + esc(u.unit_kerja || "") + '"></div>' +
           '<div class="field"><label for="euPeran">Peran</label><select id="euPeran" class="control">' +
             '<option value="petugas"' + (u.peran === "petugas" ? " selected" : "") + '>Petugas Lapangan</option>' +
-            '<option value="supervisor"' + (u.peran === "supervisor" ? " selected" : "") + '>Supervisor</option>' +
+            '<option value="teknisi_meep"' + (u.peran === "teknisi_meep" ? " selected" : "") + '>Teknisi MEEP</option>' +
             '<option value="viewer"' + (u.peran === "viewer" ? " selected" : "") + '>Viewer</option>' +
-            '<option value="super_admin"' + (u.peran === "super_admin" ? " selected" : "") + '>Super Admin</option>' +
+            (isAdmin ? '<option value="supervisor"' + (u.peran === "supervisor" ? " selected" : "") + '>Supervisor</option>' : '') +
+            (isAdmin ? '<option value="super_admin"' + (u.peran === "super_admin" ? " selected" : "") + '>Super Admin</option>' : '') +
           '</select></div>' +
           '<div class="field"><label for="euStatus">Status</label><select id="euStatus" class="control">' +
             '<option value="aktif"' + (u.status === "aktif" ? " selected" : "") + '>Aktif</option>' +
@@ -2353,7 +2383,7 @@
           '</select></div>' +
         '</div>' +
         '<div class="modal-foot"><button type="button" class="btn btn-soft" data-action="close-modal">Batal</button>' +
-        '<button type="submit" class="btn btn-primary">Simpan Akses</button></div>' +
+        '<button type="submit" class="btn btn-primary">Simpan Perubahan</button></div>' +
       '</form>'
     );
   }
@@ -2361,17 +2391,77 @@
   async function handleEditUserAccessSubmit(e) {
     e.preventDefault();
     const uid = e.target.getAttribute("data-id");
-    setLoading(true, "Menyimpan hak akses", "");
+    setLoading(true, "Menyimpan data petugas", "");
     try {
-      const { error } = await state.sb.rpc("ubah_peran_status_pengguna", {
+      const { error } = await state.sb.rpc("kelola_pegawai_simetri", {
         p_user_id: uid,
+        p_nama: $("euNama").value.trim(),
+        p_nip: $("euNip").value.trim() || null,
+        p_jabatan: $("euJab").value.trim() || null,
+        p_unit_kerja: $("euUnit").value.trim() || null,
+        p_nomor_hp: $("euHp").value.trim() || null,
         p_peran: $("euPeran").value,
         p_status: $("euStatus").value
       });
       if (error) throw error;
       closeModal();
-      toast("Akses diperbarui", "", "ok");
+      toast("Data pegawai diperbarui", "", "ok");
       await loadUsersList();
+    } catch (err) {
+      toast("Gagal", err.message, "danger");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function openNotificationsModal() {
+    openModal(
+      "Pusat Notifikasi",
+      "Memuat pembaruan laporan & aktivitas...",
+      '<div class="inline-loader"><div class="spinner"></div><span>Mengambil notifikasi terbaru...</span></div>'
+    );
+    try {
+      const { data, error } = await state.sb
+        .from("notifikasi_sistem")
+        .select("*")
+        .order("dibuat_pada", { ascending: false })
+        .limit(25);
+      if (error) throw error;
+      state.notifications = Array.isArray(data) ? data : [];
+      const body = state.notifications.length
+        ? '<div class="notif-list">' + state.notifications.map((n) =>
+            '<div class="notif-item' + (!n.dibaca ? " unread" : "") + '">' +
+              '<div class="notif-item-head">' +
+                '<span class="badge ' + (!n.dibaca ? "badge-warn" : "badge-info") + '">' + esc(n.jenis || "info") + '</span>' +
+                '<span style="font-size:11px;color:var(--ink-muted)">' + esc(localDateWib(n.dibuat_pada)) + '</span>' +
+              '</div>' +
+              '<h4>' + esc(n.judul) + '</h4>' +
+              '<p>' + esc(n.pesan || "-") + '</p>' +
+              (!n.dibaca ? '<div style="margin-top:8px"><button type="button" class="btn btn-outline btn-sm" data-action="mark-notif-read" data-id="' + esc(n.id) + '">Tandai Dibaca</button></div>' : '') +
+            '</div>'
+          ).join("") + '</div>'
+        : '<div class="empty-state"><p>Belum ada notifikasi sistem.</p></div>';
+      const foot = state.notifications.some((n) => !n.dibaca)
+        ? '<button type="button" class="btn btn-soft" data-action="close-modal">Tutup</button><button type="button" class="btn btn-primary" data-action="mark-all-notifs-read">Tandai Semua Dibaca</button>'
+        : '<button type="button" class="btn btn-primary" data-action="close-modal">Tutup</button>';
+      openModal("Pusat Notifikasi", state.notifications.length + " notifikasi terbaru", body, foot);
+    } catch (err) {
+      openModal("Pusat Notifikasi", "Gagal memuat", '<p style="color:var(--danger)">' + esc(err.message) + '</p>', '<button type="button" class="btn btn-primary" data-action="close-modal">Tutup</button>');
+    }
+  }
+
+  async function markNotifRead(id, all) {
+    setLoading(true, "Memperbarui notifikasi", "");
+    try {
+      let q = state.sb.from("notifikasi_sistem").update({ dibaca: true });
+      if (all) q = q.eq("dibaca", false);
+      else q = q.eq("id", id);
+      const { error } = await q;
+      if (error) throw error;
+      await loadUnreadNotifCount();
+      render();
+      await openNotificationsModal();
+      toast("Notifikasi diperbarui", "", "ok");
     } catch (err) {
       toast("Gagal", err.message, "danger");
     } finally {
@@ -3255,6 +3345,9 @@
       if (action === "print-meep-report") return printMeepReport();
       if (action === "refresh-logbook") return loadLogbookData();
       if (action === "open-edit-user") return openEditUserModal(target.getAttribute("data-id"));
+      if (action === "open-notifications") return openNotificationsModal();
+      if (action === "mark-notif-read") return markNotifRead(target.getAttribute("data-id"), false);
+      if (action === "mark-all-notifs-read") return markNotifRead(null, true);
       if (action === "open-new-period") return openNewPeriodModal();
       if (action === "run-diagnostic") {
         const { data, error } = await state.sb.rpc("ringkasan_beranda_simetri");
