@@ -137,6 +137,8 @@
     logbookFilterFrom: "",
     logbookFilterTo: "",
     profilePhotoUrl: "",
+    deferredInstallPrompt: null,
+    swWaiting: null,
     sideMenuQuery: "",
     notifications: [],
     unreadNotifCount: 0,
@@ -287,9 +289,78 @@
     return true;
   }
 
+  function showAppUpdatePrompt(worker) {
+    if (!worker) return;
+    state.swWaiting = worker;
+    openModal(
+      "Pembaruan Aplikasi Tersedia",
+      "Ada pembaruan app SIMETRI, mohon muat ulang.",
+      '<p style="margin:0;font-size:13px;color:var(--ink-muted)">Versi terbaru aplikasi SIMETRI siap digunakan. Ketuk tombol di bawah untuk memperbarui sekarang.</p>',
+      '<button type="button" class="btn btn-soft" data-action="close-modal">Nanti</button>' +
+      '<button type="button" class="btn btn-primary" data-action="apply-sw-update">Muat Ulang Sekarang</button>'
+    );
+  }
+
+  function applyAppUpdate() {
+    if (state.swWaiting) {
+      setLoading(true, "Memperbarui Aplikasi", "Memuat versi terbaru...");
+      state.swWaiting.postMessage({ type: "SKIP_WAITING" });
+    } else {
+      window.location.reload();
+    }
+  }
+
+  async function triggerInstallPwa() {
+    if (state.deferredInstallPrompt) {
+      state.deferredInstallPrompt.prompt();
+      const res = await state.deferredInstallPrompt.userChoice.catch(() => null);
+      if (res && res.outcome === "accepted") {
+        state.deferredInstallPrompt = null;
+        render(false);
+        toast("Aplikasi terpasang", "SIMETRI siap dibuka dari layar utama.", "ok");
+      }
+      return;
+    }
+    const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    openModal(
+      "Install Aplikasi SIMETRI",
+      isIos ? "Panduan iPhone / iPad (Safari)" : "Panduan Install di Android",
+      isIos
+        ? '<p style="margin:0;font-size:13px">Ketuk ikon <strong>Bagikan (Share)</strong> di bawah Safari, lalu pilih <strong>Tambah ke Layar Utama (Add to Home Screen)</strong>.</p>'
+        : '<p style="margin:0;font-size:13px">Ketuk menu titik tiga <strong>(&#8942;)</strong> di Chrome, lalu pilih <strong>Install aplikasi</strong> agar SIMETRI terpasang sebagai aplikasi penuh (bukan pintasan).</p>',
+      '<button type="button" class="btn btn-primary" data-action="close-modal">Mengerti</button>'
+    );
+  }
+
   async function boot() {
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      state.deferredInstallPrompt = e;
+      if (state.user && state.page === "home") render(false);
+    });
+    window.addEventListener("appinstalled", () => {
+      state.deferredInstallPrompt = null;
+      if (state.user && state.page === "home") render(false);
+    });
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
+      let reloading = false;
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (reloading) return;
+        reloading = true;
+        window.location.reload();
+      });
+      navigator.serviceWorker.register("./sw.js", { scope: "./" }).then((reg) => {
+        if (reg.waiting) showAppUpdatePrompt(reg.waiting);
+        reg.addEventListener("updatefound", () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener("statechange", () => {
+            if (nw.state === "installed" && navigator.serviceWorker.controller) {
+              showAppUpdatePrompt(nw);
+            }
+          });
+        });
+      }).catch(() => {});
     }
     bindGlobalEvents();
     updateOfflineBadge();
@@ -455,9 +526,9 @@
   function openRegisterOtpModal(email) {
     openModal(
       "Verifikasi OTP Pendaftaran",
-      "Masukkan kode OTP 6 digit yang dikirim ke " + email,
+      "Masukkan kode OTP yang dikirim ke " + email,
       '<form id="registerOtpForm" data-email="' + esc(email) + '">' +
-        '<div class="field"><label for="regOtpCode">Kode OTP (6 Digit)</label><input id="regOtpCode" class="control" inputmode="numeric" maxlength="8" placeholder="123456" required></div>' +
+        '<div class="field"><label for="regOtpCode">Kode OTP</label><input id="regOtpCode" class="control mono" inputmode="numeric" maxlength="8" placeholder="Masukkan kode OTP" required></div>' +
         '<div class="modal-foot">' +
           '<button type="button" class="btn btn-soft" data-action="resend-signup-otp" data-email="' + esc(email) + '">Kirim Ulang</button>' +
           '<button type="submit" class="btn btn-primary">Verifikasi OTP</button>' +
@@ -487,7 +558,7 @@
   function openForgotModal() {
     openModal(
       "Lupa Kata Sandi (OTP)",
-      "Kode OTP 6 digit akan dikirim ke email Anda.",
+      "Kode OTP akan dikirim ke email Anda.",
       '<form id="forgotForm">' +
         '<div class="field"><label for="forgotEmail">Email Instansi</label><input id="forgotEmail" class="control" type="email" required placeholder="nama@ojk.go.id"></div>' +
         '<div class="modal-foot"><button type="button" class="btn btn-soft" data-action="close-modal">Batal</button>' +
@@ -521,7 +592,7 @@
       "Reset Sandi dengan OTP",
       "Email: " + email,
       '<form id="resetOtpForm" data-email="' + esc(email) + '">' +
-        '<div class="field"><label for="rstOtpCode">Kode OTP (6 Digit)</label><input id="rstOtpCode" class="control" inputmode="numeric" maxlength="8" placeholder="123456" required></div>' +
+        '<div class="field"><label for="rstOtpCode">Kode OTP</label><input id="rstOtpCode" class="control mono" inputmode="numeric" maxlength="8" placeholder="Masukkan kode OTP" required></div>' +
         '<div class="field"><label for="rstNewPass">Kata Sandi Baru (min. 8)</label><input id="rstNewPass" class="control" type="password" minlength="8" required></div>' +
         '<div class="modal-foot"><button type="button" class="btn btn-soft" data-action="close-modal">Batal</button>' +
         '<button type="submit" class="btn btn-primary">Simpan Sandi Baru</button></div>' +
@@ -1023,7 +1094,16 @@
         '</div>';
     }
 
+    const isStandalone = window.matchMedia && window.matchMedia("(display-mode: standalone)").matches;
+    const installBanner = !isStandalone
+      ? '<div class="card" style="margin-bottom:14px;border-color:var(--accent-border);background:var(--accent-soft);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">' +
+          '<div><strong style="display:block;font-size:13.5px;color:var(--accent)">Install Aplikasi SIMETRI</strong><span style="font-size:12px;color:var(--ink-muted)">Pasang di HP sebagai aplikasi penuh agar akses scan lebih cepat.</span></div>' +
+          '<button type="button" class="btn btn-primary btn-sm" data-action="install-pwa">Install App</button>' +
+        '</div>'
+      : '';
+
     return (
+      installBanner +
       '<div class="card hero-card">' +
         '<div class="hero-top">' +
           '<div>' +
@@ -4365,6 +4445,8 @@
       if (action === "lk-add-biaya") { state.lkDraftBiaya.push({ uraian: "", jumlah_rp: "" }); return renderLkBiayaList(); }
       if (action === "lk-del-biaya") { state.lkDraftBiaya.splice(Number(target.getAttribute("data-idx")), 1); return renderLkBiayaList(); }
       if (action === "open-new-meep-point") return openMeepPointModal(null);
+      if (action === "install-pwa") return triggerInstallPwa();
+      if (action === "apply-sw-update") return applyAppUpdate();
       if (action === "edit-meep-point") return openMeepPointModal(target.getAttribute("data-id"));
       if (action === "toggle-meep-point") return toggleMeepPointActive(target.getAttribute("data-id"), target.getAttribute("data-aktif") === "1");
       if (action === "approve-user-quick") return approveUserQuick(target.getAttribute("data-id"));
