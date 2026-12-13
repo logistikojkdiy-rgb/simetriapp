@@ -1140,31 +1140,52 @@
     paper.style.zoom = String(scale.toFixed(3));
   }
 
+  function getDbrAdminConfig() {
+    try {
+      const raw = localStorage.getItem("simetri_dbr_config_v1");
+      if (raw) return JSON.parse(raw);
+    } catch (_) {}
+    return {
+      leftLabel: "Petugas Verifikasi",
+      leftName: "",
+      leftJabatan: "",
+      rightLabel: "Penanggung Jawab Ruangan",
+      rightName: "",
+      rightJabatan: ""
+    };
+  }
+
+  function saveDbrAdminConfig(cfg) {
+    try {
+      localStorage.setItem("simetri_dbr_config_v1", JSON.stringify(cfg));
+    } catch (_) {}
+  }
+
   function buildDbrPaperHtml(room, assets, nomorDbr, pct) {
     const qrText = encodeURIComponent("SIMETRI-OJK-DIY|" + nomorDbr + "|" + room.kode + "|" + pct + "%");
+    const cfg = getDbrAdminConfig();
     const sig = state.dbrSigners || {
-      petugas: state.user.nama,
-      petugasJabatan: state.user.jabatan || "Petugas Verifikasi",
-      pj: room.penanggung_jawab || "...........................",
-      pjJabatan: room.jabatan_pj || "Penanggung Jawab Ruangan",
-      mengetahui: room.mengetahui_nama || "...........................",
-      mengetahuiJabatan: room.mengetahui_jabatan || "Supervisor Pengelolaan Aset"
+      leftLabel: cfg.leftLabel || "Petugas Verifikasi",
+      leftName: cfg.leftName || state.user.nama,
+      leftJabatan: cfg.leftJabatan || state.user.jabatan || "",
+      rightLabel: cfg.rightLabel || "Penanggung Jawab Ruangan",
+      rightName: cfg.rightName || (room.penanggung_jawab && room.penanggung_jawab !== "-" ? room.penanggung_jawab : "..........................."),
+      rightJabatan: cfg.rightJabatan || room.jabatan_pj || ""
     };
     return (
       '<article class="dbr-paper">' +
-        '<div class="dbr-header-row">' +
-          '<div class="dbr-header-brand">' +
-            '<img src="https://ik.imagekit.io/logojkdiy/SIMETRI%20(2).png" alt="Logo" width="44" height="44">' +
-            '<div><strong style="font-size:15px;color:#7d1022">DAFTAR BARANG RUANGAN (DBR)</strong><div style="font-size:11px;color:#334155">Kantor OJK Daerah Istimewa Yogyakarta</div></div>' +
-          '</div>' +
-          '<div style="text-align:right;font-size:11px">' +
-            '<strong>' + esc(nomorDbr) + '</strong><br>' +
-            '<span>' + esc(room.nama) + ' (' + esc(room.kode) + ')</span>' +
+        '<h2>DAFTAR BARANG RUANGAN (DBR)</h2>' +
+        '<h3>KANTOR OJK DAERAH ISTIMEWA YOGYAKARTA</h3>' +
+        '<div class="dbr-meta">' +
+          '<div>' +
+            '<div><strong>Nomor DBR:</strong> ' + esc(nomorDbr) + '</div>' +
+            '<div><strong>Ruangan:</strong> ' + esc(room.nama) + ' (' + esc(room.kode) + ')</div>' +
+            '<div><strong>Tanggal Cetak:</strong> ' + esc(localDateWib(new Date())) + '</div>' +
           '</div>' +
         '</div>' +
         '<table class="dbr-table">' +
           '<colgroup><col style="width:6%"><col style="width:20%"><col style="width:28%"><col style="width:8%"><col style="width:12%"><col style="width:12%"><col style="width:14%"></colgroup>' +
-          '<thead><tr><th>No</th><th>Kode</th><th>Nama Aset</th><th>Thn</th><th>Kondisi</th><th>Pengguna</th><th>Opname</th></tr></thead>' +
+          '<thead><tr><th>No</th><th>Kode Inventaris</th><th>Nama Aset</th><th>Tahun</th><th>Kondisi</th><th>Pengguna</th><th>Opname</th></tr></thead>' +
           '<tbody>' +
             (assets.length
               ? assets.map((a, idx) =>
@@ -1183,13 +1204,22 @@
         '</table>' +
         '<div class="dbr-footer">' +
           '<div class="dbr-sign-grid">' +
-            '<div class="dbr-sign-box"><div>Petugas Verifikasi</div><div class="dbr-sign-space"></div><strong>' + esc(sig.petugas) + '</strong><div style="font-size:10px;color:#475569">' + esc(sig.petugasJabatan) + '</div></div>' +
-            '<div class="dbr-sign-box"><div>Penanggung Jawab</div><div class="dbr-sign-space"></div><strong>' + esc(sig.pj) + '</strong><div style="font-size:10px;color:#475569">' + esc(sig.pjJabatan) + '</div></div>' +
-            '<div class="dbr-sign-box"><div>Mengetahui</div><div class="dbr-sign-space"></div><strong>' + esc(sig.mengetahui) + '</strong><div style="font-size:10px;color:#475569">' + esc(sig.mengetahuiJabatan) + '</div></div>' +
+            '<div class="dbr-sign-box">' +
+              '<div>' + esc(sig.leftLabel || "Petugas Verifikasi") + '</div>' +
+              '<div class="dbr-sign-space"></div>' +
+              '<strong>' + esc(sig.leftName || "...........................") + '</strong>' +
+              (sig.leftJabatan ? '<div style="font-size:10px;color:#475569">' + esc(sig.leftJabatan) + '</div>' : '') +
+            '</div>' +
+            '<div class="dbr-sign-box">' +
+              '<div>' + esc(sig.rightLabel || "Penanggung Jawab Ruangan") + '</div>' +
+              '<div class="dbr-sign-space"></div>' +
+              '<strong>' + esc(sig.rightName || "...........................") + '</strong>' +
+              (sig.rightJabatan ? '<div style="font-size:10px;color:#475569">' + esc(sig.rightJabatan) + '</div>' : '') +
+            '</div>' +
           '</div>' +
           '<div class="dbr-qr-footer">' +
-            '<img src="https://api.qrserver.com/v1/create-qr-code/?size=68x68&data=' + qrText + '" alt="QR Verifikasi DBR" width="68" height="68">' +
-            '<div>Dicetak: ' + esc(localDateWib(new Date())) + '</div>' +
+            '<img src="https://api.qrserver.com/v1/create-qr-code/?size=48x48&data=' + qrText + '" alt="QR Verifikasi DBR" width="48" height="48">' +
+            '<div>Verifikasi QR</div>' +
           '</div>' +
         '</div>' +
       '</article>'
@@ -1372,9 +1402,10 @@
         '</div>' +
         '<div class="card">' +
           '<h3 style="margin:0 0 4px;font-size:15px">Kontrol Super Admin</h3>' +
-          '<p style="margin:0 0 12px;font-size:12px;color:var(--ink-muted)">Kelola akun pegawai, ekspor CSV, dan uji koneksi database.</p>' +
+          '<p style="margin:0 0 12px;font-size:12px;color:var(--ink-muted)">Kelola akun pegawai, penandatangan DBR, ekspor CSV, dan uji koneksi.</p>' +
           '<div class="row-actions">' +
             '<button type="button" class="btn btn-outline btn-sm" data-action="route" data-page="users">Kelola Pengguna</button>' +
+            '<button type="button" class="btn btn-outline btn-sm" data-action="open-admin-dbr-signers">Penandatangan DBR</button>' +
             '<button type="button" class="btn btn-outline btn-sm" data-action="export-csv">Backup CSV</button>' +
             '<button type="button" class="btn btn-soft btn-sm" data-action="run-diagnostic">Uji Sistem</button>' +
           '</div>' +
@@ -2238,15 +2269,16 @@
     setLoading(true, "Menyusun DBR A4", "");
     try {
       const room = state.rooms.find((r) => r.kode === kodeRuangan) || { kode: kodeRuangan, nama: kodeRuangan };
+      const cfg = getDbrAdminConfig();
       state.dbrActiveRoom = kodeRuangan;
       state.dbrFullZoom = false;
       state.dbrSigners = {
-        petugas: state.user.nama,
-        petugasJabatan: state.user.jabatan || "Petugas Verifikasi",
-        pj: room.penanggung_jawab && room.penanggung_jawab !== "-" ? room.penanggung_jawab : "...........................",
-        pjJabatan: room.jabatan_pj || "Penanggung Jawab Ruangan",
-        mengetahui: room.mengetahui_nama || "...........................",
-        mengetahuiJabatan: room.mengetahui_jabatan || "Supervisor Pengelolaan Aset"
+        leftLabel: cfg.leftLabel || "Petugas Verifikasi",
+        leftName: cfg.leftName || state.user.nama,
+        leftJabatan: cfg.leftJabatan || state.user.jabatan || "",
+        rightLabel: cfg.rightLabel || "Penanggung Jawab Ruangan",
+        rightName: cfg.rightName || (room.penanggung_jawab && room.penanggung_jawab !== "-" ? room.penanggung_jawab : "..........................."),
+        rightJabatan: cfg.rightJabatan || room.jabatan_pj || ""
       };
       state.dbrAssets = await loadRoomAssets(kodeRuangan);
       if (state.page !== "dbr") route("dbr");
@@ -2262,16 +2294,16 @@
     const sig = state.dbrSigners || {};
     openModal(
       "Edit Penandatangan DBR",
-      "Sesuaikan nama dan jabatan yang tampil di footer dokumen A4.",
+      "Sesuaikan 2 penandatangan yang tampil pada footer DBR A4.",
       '<form id="editDbrSignersForm">' +
         '<div class="form-grid">' +
-          '<div class="field"><label for="sigPetugas">Petugas Verifikasi</label><input id="sigPetugas" class="control" value="' + esc(sig.petugas || "") + '" required></div>' +
-          '<div class="field"><label for="sigPetugasJab">Jabatan Petugas</label><input id="sigPetugasJab" class="control" value="' + esc(sig.petugasJabatan || "") + '"></div>' +
-          '<div class="field"><label for="sigPj">Penanggung Jawab</label><input id="sigPj" class="control" value="' + esc(sig.pj || "") + '" required></div>' +
-          '<div class="field"><label for="sigPjJab">Jabatan PJ</label><input id="sigPjJab" class="control" value="' + esc(sig.pjJabatan || "") + '"></div>' +
-          '<div class="field"><label for="sigMeng">Mengetahui</label><input id="sigMeng" class="control" value="' + esc(sig.mengetahui || "") + '"></div>' +
-          '<div class="field"><label for="sigMengJab">Jabatan Mengetahui</label><input id="sigMengJab" class="control" value="' + esc(sig.mengetahuiJabatan || "") + '"></div>' +
-          '<div class="field span2"><label><input id="sigSaveDefault" type="checkbox"> Simpan PJ &amp; Mengetahui sebagai default ruangan ini</label></div>' +
+          '<div class="field span2"><label for="sigLeftLabel">Judul Pihak 1 (Kiri)</label><input id="sigLeftLabel" class="control" value="' + esc(sig.leftLabel || "Petugas Verifikasi") + '" required></div>' +
+          '<div class="field"><label for="sigLeftName">Nama Pihak 1</label><input id="sigLeftName" class="control" value="' + esc(sig.leftName || "") + '" required></div>' +
+          '<div class="field"><label for="sigLeftJab">Jabatan Pihak 1</label><input id="sigLeftJab" class="control" value="' + esc(sig.leftJabatan || "") + '"></div>' +
+          '<div class="field span2"><label for="sigRightLabel">Judul Pihak 2 (Kanan)</label><input id="sigRightLabel" class="control" value="' + esc(sig.rightLabel || "Penanggung Jawab Ruangan") + '" required></div>' +
+          '<div class="field"><label for="sigRightName">Nama Pihak 2</label><input id="sigRightName" class="control" value="' + esc(sig.rightName || "") + '" required></div>' +
+          '<div class="field"><label for="sigRightJab">Jabatan Pihak 2</label><input id="sigRightJab" class="control" value="' + esc(sig.rightJabatan || "") + '"></div>' +
+          '<div class="field span2"><label><input id="sigSaveDefault" type="checkbox"> Simpan Penanggung Jawab (Pihak 2) sebagai default ruangan ini</label></div>' +
         '</div>' +
         '<div class="modal-foot"><button type="button" class="btn btn-soft" data-action="close-modal">Batal</button><button type="submit" class="btn btn-primary">Terapkan</button></div>' +
       '</form>'
@@ -2281,22 +2313,20 @@
   async function handleEditDbrSignersSubmit(e) {
     e.preventDefault();
     state.dbrSigners = {
-      petugas: $("sigPetugas").value.trim(),
-      petugasJabatan: $("sigPetugasJab").value.trim(),
-      pj: $("sigPj").value.trim(),
-      pjJabatan: $("sigPjJab").value.trim(),
-      mengetahui: $("sigMeng").value.trim(),
-      mengetahuiJabatan: $("sigMengJab").value.trim()
+      leftLabel: $("sigLeftLabel").value.trim(),
+      leftName: $("sigLeftName").value.trim(),
+      leftJabatan: $("sigLeftJab").value.trim(),
+      rightLabel: $("sigRightLabel").value.trim(),
+      rightName: $("sigRightName").value.trim(),
+      rightJabatan: $("sigRightJab").value.trim()
     };
     if ($("sigSaveDefault").checked && state.dbrActiveRoom) {
       const room = state.rooms.find((r) => r.kode === state.dbrActiveRoom);
       if (room && room.id) {
         try {
           await state.sb.from("ruangan").update({
-            penanggung_jawab: state.dbrSigners.pj,
-            jabatan_pj: state.dbrSigners.pjJabatan,
-            mengetahui_nama: state.dbrSigners.mengetahui,
-            mengetahui_jabatan: state.dbrSigners.mengetahuiJabatan
+            penanggung_jawab: state.dbrSigners.rightName,
+            jabatan_pj: state.dbrSigners.rightJabatan
           }).eq("id", room.id);
           await loadRooms();
         } catch (_) {}
@@ -2305,6 +2335,55 @@
     closeModal();
     render();
     toast("Penandatangan diperbarui", "", "ok");
+  }
+
+  function openAdminDbrSignersModal() {
+    const cfg = getDbrAdminConfig();
+    openModal(
+      "Pengaturan Penandatangan DBR",
+      "Atur default 2 penandatangan DBR untuk seluruh kantor.",
+      '<form id="adminDbrSignersForm">' +
+        '<div class="form-grid">' +
+          '<div class="field span2"><label for="admLeftLabel">Judul Pihak 1 (Kiri)</label><input id="admLeftLabel" class="control" value="' + esc(cfg.leftLabel || "Petugas Verifikasi") + '" required></div>' +
+          '<div class="field"><label for="admLeftName">Nama Default Pihak 1 (Opsional)</label><input id="admLeftName" class="control" value="' + esc(cfg.leftName || "") + '" placeholder="Kosongkan = nama petugas cetak"></div>' +
+          '<div class="field"><label for="admLeftJab">Jabatan Default Pihak 1</label><input id="admLeftJab" class="control" value="' + esc(cfg.leftJabatan || "") + '" placeholder="Kosongkan = jabatan petugas"></div>' +
+          '<div class="field span2"><label for="admRightLabel">Judul Pihak 2 (Kanan)</label><input id="admRightLabel" class="control" value="' + esc(cfg.rightLabel || "Penanggung Jawab Ruangan") + '" required></div>' +
+          '<div class="field"><label for="admRightName">Nama Default Pihak 2 (Opsional)</label><input id="admRightName" class="control" value="' + esc(cfg.rightName || "") + '" placeholder="Kosongkan = sesuai PJ ruangan"></div>' +
+          '<div class="field"><label for="admRightJab">Jabatan Default Pihak 2</label><input id="admRightJab" class="control" value="' + esc(cfg.rightJabatan || "") + '" placeholder="Contoh: Kepala Subbagian Logistik"></div>' +
+          '<div class="field span2"><label><input id="admApplyAllRooms" type="checkbox"> Terapkan Nama &amp; Jabatan Pihak 2 ke semua ruangan di database</label></div>' +
+        '</div>' +
+        '<div class="modal-foot"><button type="button" class="btn btn-soft" data-action="close-modal">Batal</button><button type="submit" class="btn btn-primary">Simpan Pengaturan</button></div>' +
+      '</form>'
+    );
+  }
+
+  async function handleAdminDbrSignersSubmit(e) {
+    e.preventDefault();
+    const cfg = {
+      leftLabel: $("admLeftLabel").value.trim() || "Petugas Verifikasi",
+      leftName: $("admLeftName").value.trim(),
+      leftJabatan: $("admLeftJab").value.trim(),
+      rightLabel: $("admRightLabel").value.trim() || "Penanggung Jawab Ruangan",
+      rightName: $("admRightName").value.trim(),
+      rightJabatan: $("admRightJab").value.trim()
+    };
+    saveDbrAdminConfig(cfg);
+    if ($("admApplyAllRooms").checked && (cfg.rightName || cfg.rightJabatan)) {
+      setLoading(true, "Memperbarui semua ruangan", "");
+      try {
+        const patch = {};
+        if (cfg.rightName) patch.penanggung_jawab = cfg.rightName;
+        if (cfg.rightJabatan) patch.jabatan_pj = cfg.rightJabatan;
+        await state.sb.from("ruangan").update(patch).neq("kode", "");
+        await loadRooms();
+      } catch (err) {
+        toast("Peringatan", err.message, "warn");
+      } finally {
+        setLoading(false);
+      }
+    }
+    closeModal();
+    toast("Pengaturan DBR disimpan", "Format 2 penandatangan aktif.", "ok");
   }
 
   async function printDbrDocument(kodeRuangan) {
@@ -2321,8 +2400,7 @@
           nomor_dbr: nomorDbr, ruangan_id: room.id || null, kode_ruangan: room.kode, nama_ruangan: room.nama,
           jenis: pct >= 100 ? "FINAL" : "DRAFT", total_aset: assets.length, aset_terverifikasi: done,
           persentase: pct, kode_verifikasi_qr: makeUuid(), dibuat_oleh_id: state.user.id, dibuat_oleh_nama: state.user.nama,
-          petugas_nama: sig.petugas || state.user.nama, pj_nama: sig.pj || "", pj_jabatan: sig.pjJabatan || "",
-          mengetahui_nama: sig.mengetahui || "", mengetahui_jabatan: sig.mengetahuiJabatan || ""
+          petugas_nama: sig.leftName || state.user.nama, pj_nama: sig.rightName || "", pj_jabatan: sig.rightJabatan || ""
         });
       } catch (_) {}
     }
@@ -2396,6 +2474,7 @@
       else if (id === "resetOtpForm") handleResetOtpSubmit(e);
       else if (id === "recoveryForm") handleRecoverySubmit(e);
       else if (id === "editDbrSignersForm") handleEditDbrSignersSubmit(e);
+      else if (id === "adminDbrSignersForm") handleAdminDbrSignersSubmit(e);
       else if (id === "manualScanForm") {
         e.preventDefault();
         const val = $("manualBarcodeInput").value.trim();
@@ -2502,6 +2581,7 @@
       }
       if (action === "open-dbr-room") return openDbrRoom(target.getAttribute("data-code"));
       if (action === "edit-dbr-signers") return openEditDbrSignersModal();
+      if (action === "open-admin-dbr-signers") return openAdminDbrSignersModal();
       if (action === "resend-signup-otp") {
         const email = target.getAttribute("data-email");
         const { error } = await state.sb.auth.resend({ type: "signup", email });

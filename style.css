@@ -457,19 +457,16 @@ textarea.control { padding: 11px 13px; min-height: 86px; resize: vertical; }
 }
 
 .dbr-paper h2, .dbr-paper h3 { text-align: center; margin: 0 0 4px; font-size: 16px; }
-.dbr-header-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-bottom: 10px; border-bottom: 2px solid #7d1022; margin-bottom: 12px; }
-.dbr-header-brand { display: flex; align-items: center; gap: 10px; }
-.dbr-header-brand img { object-fit: contain; }
-.dbr-meta { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin: 10px 0 14px; font-size: 12px; }
+.dbr-meta { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin: 14px 0 14px; font-size: 12px; }
 .dbr-table { width: 100%; border-collapse: collapse; font-size: 11px; table-layout: fixed; }
 .dbr-table th, .dbr-table td { border: 1px solid #8892a4; padding: 6px 7px; text-align: left; word-wrap: break-word; }
 .dbr-table th { background: #7d1022; color: #ffffff; }
-.dbr-footer { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-top: 26px; padding-top: 12px; border-top: 1px solid #d5dbe6; }
-.dbr-sign-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; font-size: 11px; }
+.dbr-footer { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-top: 26px; }
+.dbr-sign-grid { flex: 1; display: grid; grid-template-columns: repeat(2, 1fr); gap: 24px; font-size: 12px; }
 .dbr-sign-box { text-align: center; }
-.dbr-sign-space { height: 52px; }
-.dbr-qr-footer { text-align: right; flex-shrink: 0; font-size: 10px; color: #334155; }
-.dbr-qr-footer img { display: block; margin-left: auto; margin-bottom: 4px; border: 1px solid #e2e8f0; padding: 3px; background: #fff; }
+.dbr-sign-space { height: 54px; }
+.dbr-qr-footer { text-align: right; flex-shrink: 0; font-size: 9px; color: #475569; }
+.dbr-qr-footer img { display: block; margin-left: auto; margin-bottom: 3px; border: 1px solid #e2e8f0; padding: 2px; background: #fff; width: 48px; height: 48px; }
 .scan-photo-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
 .scan-photo-strip img { width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 10px; border: 1px solid var(--border); }
 .print-only { display: none; }
