@@ -602,11 +602,12 @@ textarea.control { padding: 11px 13px; min-height: 86px; resize: vertical; }
 .print-only { display: none; }
 
 @media print {
-  body { background: #ffffff !important; color: #000000 !important; }
+  @page { size: A4 portrait; margin: 14mm 15mm; }
+  body { background: #ffffff !important; color: #000000 !important; margin: 0 !important; }
   .app-shell, .login-page, .splash, .loader, .toast-root, #modalRoot, #floatingRoot, .offline-pill { display: none !important; }
   .print-only { display: block !important; height: auto !important; overflow: visible !important; }
   .dbr-paper { width: 100% !important; zoom: 1 !important; border: 0; padding: 0; color: #000000; box-shadow: none; }
-  .dbr-table th { background: #f0f0f0 !important; color: #000000 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .dbr-table th { background: #7d1022 !important; color: #ffffff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 
 /* ============================================================================

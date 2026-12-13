@@ -121,6 +121,7 @@
     meepInspections: [],
     laporanList: [],
     laporanStatusFilter: "",
+    laporanViewMode: "table",
     lkDraftPhotos: [],
     lkDraftBiaya: [],
     lkEditId: null,
@@ -888,10 +889,11 @@
     if (state.realtimeTimer) clearTimeout(state.realtimeTimer);
     state.realtimeTimer = setTimeout(async () => {
       await Promise.allSettled([loadSummary(), loadRooms(), loadUnreadNotifCount()]);
+      if (state.page === "scan" && scanner.active) return;
       if (state.page === "activity" && (table === "pengajuan" || table === "aset")) await loadIssues();
       if (state.page === "catalog" && (table === "aset" || table === "media_aset")) await loadCatalogAssets();
       if (state.page === "media" && (table === "aset" || table === "media_aset")) await loadMissingPhotoAssets();
-      render();
+      render(false);
     }, 1200);
   }
 
@@ -967,6 +969,7 @@
 
   function render(animate) {
     if (!state.user) return;
+    if (state.page === "scan" && scanner.active && $("qrReader") && $("qrReader").children.length > 0) return;
     const views = {
       home: viewHome,
       rooms: viewRooms,
@@ -1912,12 +1915,46 @@
         '</div>' +
         '<div class="filter-panel">' +
           renderDateFilterBar("meep", state.meepFilterPreset, state.meepFilterFrom, state.meepFilterTo) +
-          '<div class="chip-row" style="margin:0">' +
-            [["", "Semua"], ["Draf", "Draf"], ["Diajukan", "Diajukan"], ["Revisi", "Revisi"], ["Disetujui", "Disetujui"]].map((s) =>
-              '<button type="button" class="chip-btn' + (state.laporanStatusFilter === s[0] ? " active" : "") + '" data-action="lk-status-filter" data-val="' + s[0] + '">' + s[1] + '</button>'
-            ).join("") +
+          '<div class="row-actions" style="justify-content:space-between;flex-wrap:wrap">' +
+            '<div class="chip-row" style="margin:0">' +
+              [["", "Semua"], ["Draf", "Draf"], ["Diajukan", "Diajukan"], ["Revisi", "Revisi"], ["Disetujui", "Disetujui"]].map((s) =>
+                '<button type="button" class="chip-btn' + (state.laporanStatusFilter === s[0] ? " active" : "") + '" data-action="lk-status-filter" data-val="' + s[0] + '">' + s[1] + '</button>'
+              ).join("") +
+            '</div>' +
+            '<div class="chip-row" style="margin:0">' +
+              '<button type="button" class="chip-btn' + (state.laporanViewMode === "table" ? " active" : "") + '" data-action="lk-view-mode" data-val="table">Mode Tabel</button>' +
+              '<button type="button" class="chip-btn' + (state.laporanViewMode === "card" ? " active" : "") + '" data-action="lk-view-mode" data-val="card">Mode Kartu</button>' +
+            '</div>' +
           '</div>' +
         '</div>';
+
+      const cardList = laps.length
+        ? '<div class="grid g2">' + laps.map((l) => {
+            const fCount = Array.isArray(l.laporan_kerja_foto) ? l.laporan_kerja_foto.length : 0;
+            const bSum = Array.isArray(l.laporan_kerja_biaya) ? l.laporan_kerja_biaya.reduce((s, b) => s + Number(b.jumlah_rp || 0), 0) : 0;
+            const stCls = l.status === "Disetujui" ? "badge-ok" : l.status === "Revisi" ? "badge-warn" : l.status === "Diajukan" ? "badge-info" : "";
+            const canEdit = l.petugas_id === state.user.id && (l.status === "Draf" || l.status === "Revisi");
+            return (
+              '<div class="card">' +
+                '<div class="row-actions" style="justify-content:space-between">' +
+                  '<span class="mono" style="font-size:11px;font-weight:700;color:var(--accent)">' + esc(l.nomor_laporan) + '</span>' +
+                  '<span class="badge ' + stCls + '">' + esc(l.status) + '</span>' +
+                '</div>' +
+                '<h3 style="margin:8px 0 4px;font-size:14.5px">' + esc(l.jenis_pekerjaan) + ' · ' + esc(l.lokasi) + '</h3>' +
+                '<p style="margin:0 0 6px;font-size:12px;color:var(--ink-muted)">' + esc(l.petugas_nama) + ' · ' + esc(l.tanggal) + ' (' + esc(l.jam_mulai) + (l.jam_selesai ? '–' + esc(l.jam_selesai) : '') + ')</p>' +
+                '<p style="margin:0 0 8px;font-size:12.5px">' + esc(l.uraian_kegiatan) + '</p>' +
+                (l.catatan_reviewer ? '<div style="padding:8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-size:12px;margin-bottom:8px"><strong>Revisi:</strong> ' + esc(l.catatan_reviewer) + '</div>' : '') +
+                '<div class="row-actions" style="justify-content:space-between;margin-top:auto">' +
+                  '<span style="font-size:11.5px;color:var(--ink-muted)">' + fCount + ' foto' + (bSum > 0 ? ' · Rp ' + bSum.toLocaleString("id-ID") : '') + '</span>' +
+                  '<div class="row-actions">' +
+                    (canEdit ? '<button type="button" class="btn btn-outline btn-sm" data-action="edit-laporan" data-id="' + esc(l.id) + '">Edit</button>' : '') +
+                    (isMgr && l.status === "Diajukan" ? '<button type="button" class="btn btn-ok btn-sm" data-action="open-review-laporan" data-id="' + esc(l.id) + '">Review</button>' : '') +
+                  '</div>' +
+                '</div>' +
+              '</div>'
+            );
+          }).join("") + '</div>'
+        : '<div class="card empty-state"><p>Belum ada laporan kerja pada rentang filter ini.</p></div>';
 
       const excelTable = laps.length
         ? '<div class="table-wrap"><table class="excel-table">' +
@@ -1952,7 +1989,7 @@
           '</table></div>'
         : '<div class="card empty-state"><p>Belum ada laporan kerja pada rentang filter ini. Klik <strong>+ Laporan Baru</strong> untuk membuat.</p></div>';
 
-      return subTabs + topActions + excelTable;
+      return subTabs + topActions + (state.laporanViewMode === "card" ? cardList : excelTable);
     }
 
     if (tab === "kelola" && isMgr) {
@@ -3457,7 +3494,7 @@
       $("printArea").innerHTML =
         '<article class="dbr-paper">' +
           '<div style="display:flex;align-items:center;gap:14px;border-bottom:2px solid #7d1022;padding-bottom:10px;margin-bottom:12px">' +
-            '<img src="https://ik.imagekit.io/logojkdiy/SIMETRI%20(2).png" alt="Logo OJK" width="52" height="52" style="object-fit:contain">' +
+            '<img src="./logo-ojk.png" alt="Logo OJK" width="96" height="44" style="object-fit:contain">' +
             '<div>' +
               '<div style="font-size:11px;font-weight:700;color:#7d1022;letter-spacing:0.06em">OTORITAS JASA KEUANGAN</div>' +
               '<h2 style="text-align:left;margin:2px 0;font-size:15px">KANTOR OJK DAERAH ISTIMEWA YOGYAKARTA</h2>' +
@@ -3897,7 +3934,10 @@
     setLoading(true, "Menyiapkan Dokumen Word", "");
     try {
       const bodyHtml = await buildLaporanOjkHtml(laps, periodeLabel);
-      const docHtml = '<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;font-size:11pt}table{width:100%;border-collapse:collapse}th,td{border:1px solid #888;padding:5px}th{background:#7d1022;color:#fff}</style></head><body>' + bodyHtml + '</body></html>';
+      const docHtml =
+        '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">' +
+        '<head><meta charset="utf-8"><style>@page Section1{size:21cm 29.7cm;margin:1.5cm 1.5cm 1.5cm 1.5cm;}div.Section1{page:Section1;}body{font-family:Arial,sans-serif;font-size:10pt;color:#18181b}table{width:100%;border-collapse:collapse}th,td{border:1px solid #888;padding:5px;vertical-align:top}th{background:#7d1022;color:#fff}.tbl-thumb-strip img{width:40px;height:40px}</style></head>' +
+        '<body><div class="Section1">' + bodyHtml + '</div></body></html>';
       const blob = new Blob(["\uFEFF" + docHtml], { type: "application/msword" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -3940,14 +3980,21 @@
       }
     });
     const summaryRows = [
-      { Keterangan: "Instansi", Nilai: "Kantor OJK Daerah Istimewa Yogyakarta" },
+      { Keterangan: "Instansi", Nilai: "OTORITAS JASA KEUANGAN - Kantor OJK Daerah Istimewa Yogyakarta" },
+      { Keterangan: "Dokumen", Nilai: "Laporan Kerja, Pemeliharaan & Anggaran Teknisi" },
       { Keterangan: "Periode", Nilai: periodeLabel },
       { Keterangan: "Total Kegiatan", Nilai: laps.length },
       { Keterangan: "Total Pengeluaran (Rp)", Nilai: totalBiaya }
     ];
-    window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(summaryRows), "Ringkasan");
-    window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(kegiatanRows.length ? kegiatanRows : [{ Info: "Kosong" }]), "Kegiatan");
-    window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(biayaRows.length ? biayaRows : [{ Info: "Tidak ada biaya" }]), "Biaya");
+    const wsSum = window.XLSX.utils.json_to_sheet(summaryRows);
+    wsSum["!cols"] = [{ wch: 24 }, { wch: 56 }];
+    const wsKeg = window.XLSX.utils.json_to_sheet(kegiatanRows.length ? kegiatanRows : [{ Info: "Kosong" }]);
+    wsKeg["!cols"] = [{ wch: 5 }, { wch: 18 }, { wch: 12 }, { wch: 14 }, { wch: 22 }, { wch: 15 }, { wch: 22 }, { wch: 38 }, { wch: 22 }, { wch: 12 }, { wch: 12 }];
+    const wsBiy = window.XLSX.utils.json_to_sheet(biayaRows.length ? biayaRows : [{ Info: "Tidak ada biaya" }]);
+    wsBiy["!cols"] = [{ wch: 18 }, { wch: 12 }, { wch: 22 }, { wch: 36 }, { wch: 16 }];
+    window.XLSX.utils.book_append_sheet(wb, wsSum, "Ringkasan");
+    window.XLSX.utils.book_append_sheet(wb, wsKeg, "Kegiatan");
+    window.XLSX.utils.book_append_sheet(wb, wsBiy, "Biaya");
     window.XLSX.writeFile(wb, "Laporan Kerja OJK SIMETRI " + new Date().toISOString().slice(0, 10) + ".xlsx");
     toast("Excel (.xlsx) diunduh", laps.length + " laporan diekspor.", "ok");
   }
@@ -4306,6 +4353,7 @@
       if (action === "meep-tab") { state.meepTab = target.getAttribute("data-tab") || "laporan"; return render(false); }
       if (action === "meep-subcheck") { state.meepSubCheck = target.getAttribute("data-val") || "perangkat"; return render(false); }
       if (action === "lk-status-filter") { state.laporanStatusFilter = target.getAttribute("data-val") || ""; return render(false); }
+      if (action === "lk-view-mode") { state.laporanViewMode = target.getAttribute("data-val") || "table"; return render(false); }
       if (action === "open-new-laporan") return openLaporanKerjaModal(null);
       if (action === "open-laporan-ojk-preview") return openLaporanOjkPreview();
       if (action === "print-laporan-ojk-pdf") return printLaporanOjkPdf();
