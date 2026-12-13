@@ -216,12 +216,23 @@
   function toast(title, message, tone) {
     const root = $("toasts");
     if (!root) return;
-    while (root.children.length >= 2) root.firstChild.remove();
+    while (root.children.length >= 1) root.firstChild.remove();
     const item = document.createElement("div");
     item.className = "toast" + (tone ? " " + tone : "");
-    item.innerHTML = "<strong>" + esc(title) + "</strong>" + (message ? "<p>" + esc(message) + "</p>" : "");
+    const svgIcon = tone === "ok"
+      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>'
+      : tone === "danger"
+      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>'
+      : tone === "warn"
+      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5M12 16h.01"/></svg>'
+      : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16v-4M12 8h.01"/></svg>';
+    item.innerHTML =
+      '<div class="hud-icon">' + svgIcon + '</div>' +
+      '<strong>' + esc(title) + '</strong>' +
+      (message ? '<p>' + esc(message) + '</p>' : '');
+    item.addEventListener("click", () => item.remove());
     root.appendChild(item);
-    setTimeout(() => item.remove(), 3000);
+    setTimeout(() => { if (item.parentNode) item.remove(); }, 2500);
   }
 
   function openModal(title, subtitle, bodyHtml, footerHtml, wide) {
@@ -1864,11 +1875,21 @@
     const sum = state.meepSummary || { rencana: [], temuan: [] };
     const isMgr = state.user.peran === "super_admin" || state.user.peran === "supervisor";
     const subTabs =
-      '<div class="chip-row">' +
-        '<button type="button" class="chip-btn' + (tab === "laporan" ? " active" : "") + '" data-action="meep-tab" data-tab="laporan">1. Laporan Kerja</button>' +
-        '<button type="button" class="chip-btn' + (tab === "ceklist" ? " active" : "") + '" data-action="meep-tab" data-tab="ceklist">2. Ceklis Titik</button>' +
-        '<button type="button" class="chip-btn' + (tab === "rencana" ? " active" : "") + '" data-action="meep-tab" data-tab="rencana">3. Rekap &amp; Cetak</button>' +
-        (isMgr ? '<button type="button" class="chip-btn' + (tab === "kelola" ? " active" : "") + '" data-action="meep-tab" data-tab="kelola">4. Kelola Titik</button>' : '') +
+      '<div class="scroll-tabs" role="tablist" aria-label="Submenu Ceklis dan Logbook">' +
+        '<button type="button" class="scroll-tab' + (tab === "laporan" ? " active" : "") + '" data-action="meep-tab" data-tab="laporan">' +
+          ICONS.logbook + '<div class="scroll-tab-text"><strong>Laporan Kerja</strong><span>Harian, foto &amp; biaya</span></div>' +
+        '</button>' +
+        '<button type="button" class="scroll-tab' + (tab === "ceklist" ? " active" : "") + '" data-action="meep-tab" data-tab="ceklist">' +
+          ICONS.scan + '<div class="scroll-tab-text"><strong>Ceklis Titik</strong><span>Scan QR &amp; logsheet</span></div>' +
+        '</button>' +
+        '<button type="button" class="scroll-tab' + (tab === "rencana" ? " active" : "") + '" data-action="meep-tab" data-tab="rencana">' +
+          ICONS.dbr + '<div class="scroll-tab-text"><strong>Rekap &amp; Cetak</strong><span>PDF, Word &amp; Excel</span></div>' +
+        '</button>' +
+        (isMgr
+          ? '<button type="button" class="scroll-tab' + (tab === "kelola" ? " active" : "") + '" data-action="meep-tab" data-tab="kelola">' +
+              ICONS.admin + '<div class="scroll-tab-text"><strong>Kelola Titik</strong><span>Tambah &amp; QR titik</span></div>' +
+            '</button>'
+          : '') +
       '</div>';
 
     if (tab === "laporan") {
@@ -1889,42 +1910,49 @@
             '<button type="button" class="btn btn-primary btn-sm" data-action="open-new-laporan">+ Laporan Baru</button>' +
           '</div>' +
         '</div>' +
-        renderDateFilterBar("meep", state.meepFilterPreset, state.meepFilterFrom, state.meepFilterTo) +
-        '<div class="chip-row">' +
-          [["", "Semua"], ["Draf", "Draf"], ["Diajukan", "Diajukan"], ["Revisi", "Revisi"], ["Disetujui", "Disetujui"]].map((s) =>
-            '<button type="button" class="chip-btn' + (state.laporanStatusFilter === s[0] ? " active" : "") + '" data-action="lk-status-filter" data-val="' + s[0] + '">' + s[1] + '</button>'
-          ).join("") +
+        '<div class="filter-panel">' +
+          renderDateFilterBar("meep", state.meepFilterPreset, state.meepFilterFrom, state.meepFilterTo) +
+          '<div class="chip-row" style="margin:0">' +
+            [["", "Semua"], ["Draf", "Draf"], ["Diajukan", "Diajukan"], ["Revisi", "Revisi"], ["Disetujui", "Disetujui"]].map((s) =>
+              '<button type="button" class="chip-btn' + (state.laporanStatusFilter === s[0] ? " active" : "") + '" data-action="lk-status-filter" data-val="' + s[0] + '">' + s[1] + '</button>'
+            ).join("") +
+          '</div>' +
         '</div>';
 
-      const cards = laps.length
-        ? '<div class="grid g2">' + laps.map((l) => {
-            const fCount = Array.isArray(l.laporan_kerja_foto) ? l.laporan_kerja_foto.length : 0;
-            const bSum = Array.isArray(l.laporan_kerja_biaya) ? l.laporan_kerja_biaya.reduce((s, b) => s + Number(b.jumlah_rp || 0), 0) : 0;
-            const stCls = l.status === "Disetujui" ? "badge-ok" : l.status === "Revisi" ? "badge-warn" : l.status === "Diajukan" ? "badge-info" : "";
-            const canEdit = l.petugas_id === state.user.id && (l.status === "Draf" || l.status === "Revisi");
-            return (
-              '<div class="card">' +
-                '<div class="row-actions" style="justify-content:space-between">' +
-                  '<span class="mono" style="font-size:11px;font-weight:700;color:var(--accent)">' + esc(l.nomor_laporan) + '</span>' +
-                  '<span class="badge ' + stCls + '">' + esc(l.status) + '</span>' +
-                '</div>' +
-                '<h3 style="margin:8px 0 4px;font-size:14.5px">' + esc(l.jenis_pekerjaan) + ' · ' + esc(l.lokasi) + '</h3>' +
-                '<p style="margin:0 0 6px;font-size:12px;color:var(--ink-muted)">' + esc(l.petugas_nama) + ' · ' + esc(l.tanggal) + ' (' + esc(l.jam_mulai) + (l.jam_selesai ? '–' + esc(l.jam_selesai) : '') + ')</p>' +
-                '<p style="margin:0 0 8px;font-size:12.5px">' + esc(l.uraian_kegiatan) + '</p>' +
-                (l.catatan_reviewer ? '<div style="padding:8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-size:12px;margin-bottom:8px"><strong>Catatan Reviewer:</strong> ' + esc(l.catatan_reviewer) + '</div>' : '') +
-                '<div class="row-actions" style="justify-content:space-between;margin-top:auto">' +
-                  '<span style="font-size:11.5px;color:var(--ink-muted)">' + fCount + ' foto' + (bSum > 0 ? ' · Rp ' + bSum.toLocaleString("id-ID") : '') + '</span>' +
-                  '<div class="row-actions">' +
-                    (canEdit ? '<button type="button" class="btn btn-outline btn-sm" data-action="edit-laporan" data-id="' + esc(l.id) + '">Edit</button>' : '') +
-                    (isMgr && l.status === "Diajukan" ? '<button type="button" class="btn btn-ok btn-sm" data-action="open-review-laporan" data-id="' + esc(l.id) + '">Review</button>' : '') +
-                  '</div>' +
-                '</div>' +
-              '</div>'
-            );
-          }).join("") + '</div>'
+      const excelTable = laps.length
+        ? '<div class="table-wrap"><table class="excel-table">' +
+            '<thead><tr><th>No</th><th>Nomor</th><th>Tanggal &amp; Jam</th><th>Petugas</th><th>Jenis</th><th>Lokasi</th><th>Uraian Kegiatan</th><th>Foto</th><th>Biaya (Rp)</th><th>Status</th><th>Aksi</th></tr></thead>' +
+            '<tbody>' +
+              laps.map((l, idx) => {
+                const fCount = Array.isArray(l.laporan_kerja_foto) ? l.laporan_kerja_foto.length : 0;
+                const bSum = Array.isArray(l.laporan_kerja_biaya) ? l.laporan_kerja_biaya.reduce((s, b) => s + Number(b.jumlah_rp || 0), 0) : 0;
+                const stCls = l.status === "Disetujui" ? "badge-ok" : l.status === "Revisi" ? "badge-warn" : l.status === "Diajukan" ? "badge-info" : "";
+                const canEdit = l.petugas_id === state.user.id && (l.status === "Draf" || l.status === "Revisi");
+                return (
+                  '<tr>' +
+                    '<td>' + (idx + 1) + '</td>' +
+                    '<td class="mono" style="font-size:11px">' + esc(l.nomor_laporan) + '</td>' +
+                    '<td>' + esc(l.tanggal) + '<br><span style="font-size:11px;color:var(--ink-muted)">' + esc(l.jam_mulai + (l.jam_selesai ? "-" + l.jam_selesai : "")) + '</span></td>' +
+                    '<td>' + esc(l.petugas_nama) + '</td>' +
+                    '<td>' + esc(l.jenis_pekerjaan) + '</td>' +
+                    '<td>' + esc(l.lokasi) + '</td>' +
+                    '<td>' + esc(l.uraian_kegiatan) + (l.catatan_reviewer ? '<div style="font-size:11px;color:var(--warn)">Revisi: ' + esc(l.catatan_reviewer) + '</div>' : '') + '</td>' +
+                    '<td>' + fCount + '</td>' +
+                    '<td style="text-align:right">' + (bSum > 0 ? 'Rp ' + bSum.toLocaleString("id-ID") : '-') + '</td>' +
+                    '<td><span class="badge ' + stCls + '">' + esc(l.status) + '</span></td>' +
+                    '<td><div class="row-actions">' +
+                      (canEdit ? '<button type="button" class="btn btn-outline btn-sm" data-action="edit-laporan" data-id="' + esc(l.id) + '">Edit</button>' : '') +
+                      (isMgr && l.status === "Diajukan" ? '<button type="button" class="btn btn-ok btn-sm" data-action="open-review-laporan" data-id="' + esc(l.id) + '">Review</button>' : '') +
+                      (!canEdit && !(isMgr && l.status === "Diajukan") ? '<span style="font-size:11px;color:var(--ink-muted)">Terkunci</span>' : '') +
+                    '</div></td>' +
+                  '</tr>'
+                );
+              }).join("") +
+            '</tbody>' +
+          '</table></div>'
         : '<div class="card empty-state"><p>Belum ada laporan kerja pada rentang filter ini. Klik <strong>+ Laporan Baru</strong> untuk membuat.</p></div>';
 
-      return subTabs + topActions + cards;
+      return subTabs + topActions + excelTable;
     }
 
     if (tab === "kelola" && isMgr) {
