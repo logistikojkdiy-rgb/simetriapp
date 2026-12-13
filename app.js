@@ -1370,7 +1370,7 @@
               '<div class="catalog-thumb">' +
                 (thumbUrl
                   ? '<img src="' + esc(thumbUrl) + '" alt="' + esc(a.nama_aset) + '" loading="lazy">'
-                  : '<div class="catalog-thumb-empty">' + icon("photo") + '<span>Belum ada foto</span></div>') +
+                  : '<div class="catalog-thumb-empty">' + (ICONS.media || "") + '<span>Belum ada foto</span></div>') +
               '</div>' +
               '<div class="catalog-body">' +
                 '<div class="row-actions" style="justify-content:space-between">' +
@@ -2624,10 +2624,10 @@
     const specs = {
       log_scan: {
         title: "Riwayat Scan SIMETRI",
-        cols: "waktu_scan, kode_inventaris, kode_ruangan_ditemukan, status_hasil, kondisi_dilaporkan, sumber_scan, petugas_nama, catatan",
-        order: "waktu_scan",
-        headers: ["Waktu Scan", "Kode Inventaris", "Kode Ruangan", "Status Hasil", "Kondisi", "Sumber", "Petugas", "Catatan"],
-        map: (r) => [r.waktu_scan, r.kode_inventaris, r.kode_ruangan_ditemukan, r.status_hasil, r.kondisi_dilaporkan, r.sumber_scan, r.petugas_nama, r.catatan]
+        cols: "waktu_perangkat, kode_inventaris, kode_ruangan_terdaftar, kode_ruangan_ditemukan, status_validasi, kondisi_aktual, sumber_scan, petugas_nama, catatan",
+        order: "waktu_perangkat",
+        headers: ["Waktu Scan", "Kode Inventaris", "Ruang Terdaftar", "Ruang Ditemukan", "Status Validasi", "Kondisi Aktual", "Sumber", "Petugas", "Catatan"],
+        map: (r) => [r.waktu_perangkat, r.kode_inventaris, r.kode_ruangan_terdaftar, r.kode_ruangan_ditemukan, r.status_validasi, r.kondisi_aktual, r.sumber_scan, r.petugas_nama, r.catatan]
       },
       pengajuan: {
         title: "Pengajuan SIMETRI",
