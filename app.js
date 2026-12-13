@@ -26,27 +26,33 @@
     users: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.5 0 4.5 1.5 4.5 4"/></svg>',
     admin: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>',
     profile: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
-    search: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>'
+    search: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+    meep: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>',
+    logbook: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8M8 11h8"/></svg>'
   };
 
   const ROLE_LABELS = {
     super_admin: "Super Admin",
     supervisor: "Supervisor",
     petugas: "Petugas Lapangan",
+    teknisi_meep: "Teknisi MEEP",
     viewer: "Viewer"
   };
 
   const ACCESS = {
-    super_admin: ["home", "rooms", "scan", "activity", "media", "dbr", "catalog", "monitor", "users", "admin", "profile"],
-    supervisor: ["home", "rooms", "scan", "activity", "media", "dbr", "catalog", "monitor", "profile"],
-    petugas: ["home", "rooms", "scan", "activity", "media", "catalog", "profile"],
-    viewer: ["home", "rooms", "dbr", "catalog", "monitor", "profile"]
+    super_admin: ["home", "rooms", "scan", "meep", "logbook", "activity", "media", "dbr", "catalog", "monitor", "users", "admin", "profile"],
+    supervisor: ["home", "rooms", "scan", "meep", "logbook", "activity", "media", "dbr", "catalog", "monitor", "profile"],
+    petugas: ["home", "rooms", "scan", "meep", "logbook", "activity", "media", "catalog", "profile"],
+    teknisi_meep: ["home", "meep", "scan", "logbook", "activity", "profile"],
+    viewer: ["home", "rooms", "meep", "dbr", "catalog", "monitor", "profile"]
   };
 
   const MENU_ITEMS = [
     ["home", "Beranda", "home"],
     ["rooms", "Ruangan", "rooms"],
     ["scan", "Scan Aset", "scan"],
+    ["meep", "Ceklis MEEP", "meep"],
+    ["logbook", "Logbook", "logbook"],
     ["activity", "Aktivitas", "activity"],
     ["media", "Media Aset", "media"],
     ["dbr", "DBR A4", "dbr"],
@@ -61,6 +67,8 @@
     home: ["Beranda", "Ringkasan aset & opname"],
     rooms: ["Ruangan", "Daftar ruangan & ceklis aset"],
     scan: ["Scan Aset", "Scan bebas atau kunci ruangan"],
+    meep: ["Ceklis MEEP", "Inspeksi perangkat, fasilitas & logsheet"],
+    logbook: ["Logbook Pegawai", "Rekam pekerjaan otomatis & rekap"],
     activity: ["Aktivitas", "Sinkronisasi & pengajuan"],
     media: ["Media Aset", "Kelengkapan foto inventaris"],
     dbr: ["DBR A4", "Preview & cetak Daftar Barang Ruangan"],
@@ -100,6 +108,17 @@
     realtimeChannel: null,
     realtimeConnected: false,
     realtimeTimer: null,
+    meepTab: "perangkat",
+    meepCategories: [],
+    meepPoints: [],
+    meepSelectedCategory: "AC_SPLIT",
+    meepSelectedPoint: null,
+    meepShift: "08.00",
+    meepStatusChoice: "B",
+    meepSummary: null,
+    logbookList: [],
+    logbookQuery: "",
+    logbookCategory: "",
     usersList: [],
     userQuery: "",
     auditLogs: [],
@@ -594,6 +613,12 @@
           '<span class="tile-icon ok">' + ICONS.rooms + '</span>' +
           '<div><strong>Ceklis Ruangan</strong><span>Pilih ruang untuk opname</span></div>' +
         '</button>' +
+        (can("meep")
+          ? '<button type="button" class="dock-action-card" data-action="quick-dock-meep">' +
+              '<span class="tile-icon info">' + ICONS.meep + '</span>' +
+              '<div><strong>Ceklis MEEP</strong><span>Inspeksi perangkat &amp; logsheet</span></div>' +
+            '</button>'
+          : '') +
         (can("activity")
           ? '<button type="button" class="dock-action-card" data-action="quick-dock-issue">' +
               '<span class="tile-icon warn">' + ICONS.activity + '</span>' +
@@ -625,6 +650,8 @@
       if (!state.catalogSummary) loadCatalogSummary();
       loadCatalogAssets();
     }
+    if (page === "meep") loadMeepData();
+    if (page === "logbook") loadLogbookData();
     if (page === "users") loadUsersList();
     if (page === "admin") { loadAuditLogs(); loadActivePeriod(); }
   }
@@ -793,6 +820,35 @@
     if (state.page === "admin") render();
   }
 
+  async function loadMeepData() {
+    const [katRes, ptRes, sumRes] = await Promise.all([
+      state.sb.from("meep_kategori").select("*").eq("aktif", true).order("urutan", { ascending: true }),
+      state.sb.from("meep_titik_perangkat").select("*").eq("aktif", true).order("kode_barcode", { ascending: true }),
+      state.sb.rpc("ringkasan_meep_simetri")
+    ]);
+    if (!katRes.error && Array.isArray(katRes.data)) {
+      state.meepCategories = katRes.data;
+      if (!state.meepCategories.some((k) => k.kode === state.meepSelectedCategory) && state.meepCategories.length) {
+        state.meepSelectedCategory = state.meepCategories[0].kode;
+      }
+    }
+    if (!ptRes.error && Array.isArray(ptRes.data)) state.meepPoints = ptRes.data;
+    if (!sumRes.error && sumRes.data) state.meepSummary = sumRes.data;
+    if (state.page === "meep") render();
+  }
+
+  async function loadLogbookData() {
+    const { data, error } = await state.sb
+      .from("logbook_pegawai")
+      .select("*")
+      .order("dibuat_pada", { ascending: false })
+      .limit(150);
+    if (!error && Array.isArray(data)) {
+      state.logbookList = data;
+      if (state.page === "logbook") render();
+    }
+  }
+
   // --------------------------------------------------------------------------
   // VIEW RENDERERS
   // --------------------------------------------------------------------------
@@ -816,6 +872,8 @@
       home: viewHome,
       rooms: viewRooms,
       scan: viewScan,
+      meep: viewMeep,
+      logbook: viewLogbook,
       activity: viewActivity,
       media: viewMedia,
       dbr: viewDbr,
@@ -838,9 +896,9 @@
     const done = s ? Number(s.terverifikasi || 0) : 0;
     const pct = s ? Number(s.persentase || 0) : 0;
 
-    const serviceIds = ["scan", "rooms", "activity", "media", "dbr", "catalog", "monitor", "users", "admin"];
+    const serviceIds = ["scan", "meep", "rooms", "logbook", "activity", "media", "dbr", "catalog", "monitor", "users", "admin"];
     const quick = MENU_ITEMS.filter((m) => serviceIds.includes(m[0]) && can(m[0]));
-    const toneByPage = { scan: "", rooms: "ok", activity: "warn", media: "info", dbr: "", catalog: "info", monitor: "ok", users: "info", admin: "warn" };
+    const toneByPage = { scan: "", meep: "info", rooms: "ok", logbook: "ok", activity: "warn", media: "info", dbr: "", catalog: "info", monitor: "ok", users: "info", admin: "warn" };
 
     let sessionHtml = "";
     if (state.activeSession) {
@@ -1618,6 +1676,8 @@
           '<button type="button" class="btn btn-outline btn-sm" data-action="export-table" data-table="pengajuan">Pengajuan</button>' +
           '<button type="button" class="btn btn-outline btn-sm" data-action="export-table" data-table="ruangan">Ruangan</button>' +
           '<button type="button" class="btn btn-outline btn-sm" data-action="export-table" data-table="pengguna">Pengguna</button>' +
+          '<button type="button" class="btn btn-outline btn-sm" data-action="export-table" data-table="meep_inspeksi">Inspeksi MEEP</button>' +
+          '<button type="button" class="btn btn-outline btn-sm" data-action="export-table" data-table="logbook_pegawai">Logbook Pegawai</button>' +
           '<button type="button" class="btn btn-outline btn-sm" data-action="export-table" data-table="log_audit">Log Audit</button>' +
         '</div>' +
       '</div>' +
@@ -1626,6 +1686,181 @@
         '<input id="auditSearchInput" class="control" type="search" placeholder="Filter aksi, email, atau kode aset..." value="' + esc(state.auditQuery) + '">' +
       '</div>' +
       desktopTable + mobileCards
+    );
+  }
+
+  function viewMeep() {
+    const tab = state.meepTab || "perangkat";
+    const cats = state.meepCategories || [];
+    const pts = state.meepPoints || [];
+    const sum = state.meepSummary || { rencana: [], temuan: [] };
+    const subTabs =
+      '<div class="chip-row">' +
+        '<button type="button" class="chip-btn' + (tab === "perangkat" ? " active" : "") + '" data-action="meep-tab" data-tab="perangkat">1. Perangkat</button>' +
+        '<button type="button" class="chip-btn' + (tab === "fasilitas" ? " active" : "") + '" data-action="meep-tab" data-tab="fasilitas">2. Fasilitas</button>' +
+        '<button type="button" class="chip-btn' + (tab === "logsheet" ? " active" : "") + '" data-action="meep-tab" data-tab="logsheet">3. Logsheet Shift</button>' +
+        '<button type="button" class="chip-btn' + (tab === "rencana" ? " active" : "") + '" data-action="meep-tab" data-tab="rencana">4. Rencana &amp; Laporan</button>' +
+      '</div>';
+
+    if (tab === "rencana") {
+      const rencana = Array.isArray(sum.rencana) ? sum.rencana : [];
+      const temuan = Array.isArray(sum.temuan) ? sum.temuan : [];
+      const tableHtml =
+        '<div class="table-wrap" style="margin-bottom:14px"><table class="table">' +
+          '<thead><tr><th>Kategori Pekerjaan</th><th>Freq</th><th>P1</th><th>P2</th><th>P3</th><th>P4</th><th>Total</th><th>R/P</th></tr></thead>' +
+          '<tbody>' +
+            (rencana.length
+              ? rencana.map((r) =>
+                  '<tr>' +
+                    '<td><strong>' + esc(r.nama) + '</strong></td>' +
+                    '<td>' + esc(r.frekuensi) + '</td>' +
+                    '<td>' + (r.p1 ? '<span class="badge badge-ok">OK</span>' : "-") + '</td>' +
+                    '<td>' + (r.p2 ? '<span class="badge badge-ok">OK</span>' : "-") + '</td>' +
+                    '<td>' + (r.p3 ? '<span class="badge badge-ok">OK</span>' : "-") + '</td>' +
+                    '<td>' + (r.p4 ? '<span class="badge badge-ok">OK</span>' : "-") + '</td>' +
+                    '<td>' + Number(r.total_inspeksi || 0) + '</td>' +
+                    '<td>' + (Number(r.total_temuan || 0) > 0 ? '<span class="badge badge-warn">' + Number(r.total_temuan) + '</span>' : '0') + '</td>' +
+                  '</tr>'
+                ).join("")
+              : '<tr><td colspan="8" class="empty-state">Memuat rencana kerja MEEP...</td></tr>') +
+          '</tbody></table></div>';
+
+      const temuanHtml =
+        '<div class="section-head"><div><h2>Temuan Status R / P Terbaru</h2></div>' +
+          '<button type="button" class="btn btn-primary btn-sm" data-action="print-meep-report">Cetak Laporan MEEP A4</button>' +
+        '</div>' +
+        (temuan.length
+          ? '<div class="grid g2">' + temuan.map((t) =>
+              '<div class="card">' +
+                '<div class="row-actions" style="justify-content:space-between">' +
+                  '<span class="badge ' + (t.status_hasil === "R" ? "badge-danger" : "badge-warn") + '">Status ' + esc(t.status_hasil) + '</span>' +
+                  '<span class="badge badge-info">' + esc(t.status_verifikasi) + '</span>' +
+                '</div>' +
+                '<h3 style="margin:8px 0 4px;font-size:14px">' + esc(t.nama_unit) + '</h3>' +
+                '<p style="margin:0 0 6px;font-size:12px;color:var(--ink-muted)">' + esc(t.lantai) + ' · ' + esc(t.lokasi) + ' · ' + esc(t.teknisi_nama) + '</p>' +
+                '<p style="margin:0 0 10px;font-size:12px">' + esc(t.catatan || "-") + '</p>' +
+                ((state.user.peran === "super_admin" || state.user.peran === "supervisor") && t.status_verifikasi === "Menunggu"
+                  ? '<div class="row-actions">' +
+                      '<button type="button" class="btn btn-ok btn-sm" data-action="verify-meep" data-id="' + esc(t.id) + '" data-status="Disetujui">Setujui</button>' +
+                      '<button type="button" class="btn btn-warn btn-sm" data-action="verify-meep" data-id="' + esc(t.id) + '" data-status="Tindak Lanjut">Tindak Lanjut</button>' +
+                    '</div>'
+                  : '') +
+              '</div>'
+            ).join("") + '</div>'
+          : '<div class="card empty-state"><p>Tidak ada temuan R/P terbuka.</p></div>');
+
+      return subTabs + '<div class="section-head"><div><h2>Matriks Rencana Kerja MEEP</h2><p>Otomatis tercentang dari inspeksi lapangan</p></div></div>' + tableHtml + temuanHtml;
+    }
+
+    const tabCats = cats.filter((c) => c.sub_modul === tab);
+    const activeCat = tabCats.find((c) => c.kode === state.meepSelectedCategory) || tabCats[0] || null;
+    const catKode = activeCat ? activeCat.kode : "";
+    const catPts = pts.filter((p) => p.kategori_kode === catKode);
+    const selectedPt = state.meepSelectedPoint && state.meepSelectedPoint.kategori_kode === catKode
+      ? state.meepSelectedPoint
+      : (catPts[0] || null);
+    const schema = activeCat && Array.isArray(activeCat.parameter_schema) ? activeCat.parameter_schema : [];
+    const stChoice = state.meepStatusChoice || "B";
+
+    return (
+      subTabs +
+      '<div class="grid g2">' +
+        '<div class="card">' +
+          '<h3 style="margin:0 0 8px;font-size:15px">Scan Barcode / Pilih Titik MEEP</h3>' +
+          '<form id="meepBarcodeForm" class="row-actions" style="margin-bottom:10px">' +
+            '<input id="meepBarcodeInput" class="control" placeholder="Scan atau ketik kode titik (cth: MEEP-AC-001)" style="flex:1">' +
+            '<button type="submit" class="btn btn-primary btn-sm">Cari Titik</button>' +
+          '</form>' +
+          '<div class="field"><label for="meepCatSelect">Kategori Form (' + tabCats.length + ')</label>' +
+            '<select id="meepCatSelect" class="control">' +
+              tabCats.map((c) => '<option value="' + esc(c.kode) + '"' + (c.kode === catKode ? " selected" : "") + '>' + esc(c.nama) + ' (' + esc(c.frekuensi) + ')</option>').join("") +
+            '</select>' +
+          '</div>' +
+          '<div class="field"><label for="meepPointSelect">Titik Perangkat / Area</label>' +
+            '<select id="meepPointSelect" class="control">' +
+              (catPts.length
+                ? catPts.map((p) => '<option value="' + esc(p.id) + '"' + (selectedPt && selectedPt.id === p.id ? " selected" : "") + '>' + esc(p.kode_barcode) + ' · ' + esc(p.nama_unit) + ' (' + esc(p.lantai) + ')</option>').join("")
+                : '<option value="">Input manual unit</option>') +
+            '</select>' +
+          '</div>' +
+        '</div>' +
+        '<div class="card">' +
+          '<h3 style="margin:0 0 8px;font-size:15px">Form Inspeksi: ' + esc(activeCat ? activeCat.nama : "-") + '</h3>' +
+          '<form id="meepSubmitForm">' +
+            '<input type="hidden" id="meepHiddenCat" value="' + esc(catKode) + '">' +
+            '<input type="hidden" id="meepHiddenSub" value="' + esc(tab) + '">' +
+            '<div class="form-grid">' +
+              '<div class="field"><label for="meepUnitName">Nama Unit / Area</label><input id="meepUnitName" class="control" value="' + esc(selectedPt ? selectedPt.nama_unit : (activeCat ? activeCat.nama : "")) + '" required></div>' +
+              '<div class="field"><label for="meepLantai">Lantai / Zona</label><input id="meepLantai" class="control" value="' + esc(selectedPt ? selectedPt.lantai : "Lt. 1") + '"></div>' +
+              '<div class="field span2"><label for="meepLokasi">Lokasi Spesifik</label><input id="meepLokasi" class="control" value="' + esc(selectedPt ? selectedPt.lokasi : "-") + '"></div>' +
+              (tab === "logsheet"
+                ? '<div class="field span2"><label for="meepShiftSelect">Shift Pencatatan</label><select id="meepShiftSelect" class="control">' +
+                    ["08.00", "13.00", "16.00", "21.00"].map((sh) => '<option value="' + sh + '"' + (state.meepShift === sh ? " selected" : "") + '>Shift ' + sh + '</option>').join("") +
+                  '</select></div>'
+                : '') +
+              schema.map((f) =>
+                '<div class="field"><label for="mparam_' + esc(f.key) + '">' + esc(f.label) + (f.min !== undefined ? ' (' + f.min + '–' + f.max + ')' : '') + '</label>' +
+                  '<input id="mparam_' + esc(f.key) + '" data-meep-param="' + esc(f.key) + '" class="control" type="' + (f.type === "number" ? "number" : "text") + '" step="any" placeholder="Isi nilai...">' +
+                '</div>'
+              ).join("") +
+              '<div class="field span2"><label>Status Kondisi (B / N / R / P)</label>' +
+                '<div class="chip-row" style="margin:0">' +
+                  [["B", "B · Baik"], ["N", "N · Normal"], ["R", "R · Rusak"], ["P", "P · Perbaikan"]].map((pair) =>
+                    '<button type="button" class="chip-btn' + (stChoice === pair[0] ? " active" : "") + '" data-action="meep-status" data-val="' + pair[0] + '">' + pair[1] + '</button>'
+                  ).join("") +
+                '</div>' +
+              '</div>' +
+              '<div class="field span2"><label for="meepCatatan">Catatan Lapangan</label><textarea id="meepCatatan" class="control" placeholder="Wajib diisi jika status R atau P..."></textarea></div>' +
+            '</div>' +
+            '<div class="row-actions" style="margin-top:10px">' +
+              '<button type="submit" class="btn btn-primary btn-block">Simpan Inspeksi &amp; Catat Logbook</button>' +
+            '</div>' +
+          '</form>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function viewLogbook() {
+    const q = state.logbookQuery.toLowerCase();
+    const cat = state.logbookCategory;
+    const list = (state.logbookList || []).filter((l) => {
+      if (cat && !String(l.kategori_kerja || "").includes(cat)) return false;
+      if (q && !(l.pegawai_nama + " " + l.kategori_kerja + " " + (l.lokasi || "") + " " + (l.kode_target || "") + " " + l.ringkasan).toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    const isMgr = state.user.peran === "super_admin" || state.user.peran === "supervisor";
+    return (
+      '<div class="section-head">' +
+        '<div><h2>Logbook Pekerjaan Otomatis</h2><p>' + (isMgr ? "Rekap seluruh petugas & teknisi (" + list.length + " entri)" : "Riwayat pekerjaan Anda (" + list.length + " entri)") + '</p></div>' +
+        '<div class="row-actions">' +
+          '<button type="button" class="btn btn-outline btn-sm" data-action="refresh-logbook">Segarkan</button>' +
+          '<button type="button" class="btn btn-primary btn-sm" data-action="export-table" data-table="logbook_pegawai">Unduh CSV</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="toolbar" style="margin-bottom:10px">' +
+        '<input id="logbookSearchInput" class="control" type="search" placeholder="Cari nama pegawai, lokasi, atau ringkasan..." value="' + esc(state.logbookQuery) + '">' +
+        '<select id="logbookCatSelect" class="control" style="max-width:190px">' +
+          '<option value="">Semua Pekerjaan</option>' +
+          '<option value="Scan Aset"' + (cat === "Scan Aset" ? " selected" : "") + '>Scan Aset BMN</option>' +
+          '<option value="MEEP"' + (cat === "MEEP" ? " selected" : "") + '>Inspeksi MEEP</option>' +
+          '<option value="Cetak DBR"' + (cat === "Cetak DBR" ? " selected" : "") + '>Cetak DBR A4</option>' +
+        '</select>' +
+      '</div>' +
+      (list.length
+        ? '<div class="grid g2">' + list.slice(0, 60).map((l) =>
+            '<div class="card">' +
+              '<div class="row-actions" style="justify-content:space-between">' +
+                '<span class="badge badge-info">' + esc(l.kategori_kerja) + '</span>' +
+                '<span style="font-size:11px;color:var(--ink-muted)">' + esc(localDateWib(l.dibuat_pada)) + '</span>' +
+              '</div>' +
+              '<h3 style="margin:8px 0 4px;font-size:14px">' + esc(l.pegawai_nama) + '</h3>' +
+              '<p style="margin:0 0 6px;font-size:12px;color:var(--ink-muted)">' + esc(l.lokasi || "-") + ' · ' + esc(l.kode_target || "-") + '</p>' +
+              '<p style="margin:0;font-size:12.5px">' + esc(l.ringkasan) + '</p>' +
+            '</div>'
+          ).join("") + '</div>'
+        : '<div class="card empty-state"><p>Belum ada entri logbook. Lakukan scan aset, ceklis MEEP, atau cetak DBR.</p></div>')
     );
   }
 
@@ -2619,6 +2854,98 @@
     window.print();
   }
 
+  async function handleMeepSubmit(e) {
+    e.preventDefault();
+    const catKode = $("meepHiddenCat").value;
+    const subModul = $("meepHiddenSub").value || "perangkat";
+    const statusHasil = state.meepStatusChoice || "B";
+    const catatan = ($("meepCatatan").value || "").trim();
+    if ((statusHasil === "R" || statusHasil === "P") && !catatan) {
+      return toast("Lengkapi catatan", "Temuan status R atau P wajib disertai catatan.", "warn");
+    }
+
+    const nilaiUkur = {};
+    document.querySelectorAll("[data-meep-param]").forEach((inp) => {
+      const k = inp.getAttribute("data-meep-param");
+      if (k && inp.value !== "") nilaiUkur[k] = inp.type === "number" ? Number(inp.value) : inp.value.trim();
+    });
+
+    const pt = state.meepSelectedPoint;
+    setLoading(true, "Menyimpan inspeksi MEEP", "");
+    try {
+      const { error } = await state.sb.rpc("simpan_inspeksi_meep", {
+        p_kategori_kode: catKode,
+        p_titik_id: pt && pt.kategori_kode === catKode ? pt.id : null,
+        p_kode_barcode: pt && pt.kategori_kode === catKode ? pt.kode_barcode : null,
+        p_nama_unit: $("meepUnitName").value.trim(),
+        p_lantai: $("meepLantai").value.trim() || "-",
+        p_lokasi: $("meepLokasi").value.trim() || "-",
+        p_sub_modul: subModul,
+        p_shift: $("meepShiftSelect") ? $("meepShiftSelect").value : "Harian",
+        p_status_hasil: statusHasil,
+        p_nilai_ukur: nilaiUkur,
+        p_catatan: catatan || null,
+        p_foto_paths: []
+      });
+      if (error) throw error;
+      $("meepCatatan").value = "";
+      document.querySelectorAll("[data-meep-param]").forEach((inp) => { inp.value = ""; });
+      await loadMeepData();
+      toast("Inspeksi tersimpan", "Tercatat otomatis di Logbook Pegawai.", "ok");
+    } catch (err) {
+      toast("Gagal simpan MEEP", err.message, "danger");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function verifyMeepInspection(id, status) {
+    if (!id || !status) return;
+    setLoading(true, "Memperbarui verifikasi", "");
+    try {
+      const { error } = await state.sb
+        .from("meep_inspeksi")
+        .update({ status_verifikasi: status, diverifikasi_oleh: state.user.nama, waktu_verifikasi: new Date().toISOString() })
+        .eq("id", id);
+      if (error) throw error;
+      await loadMeepData();
+      toast("Status MEEP diperbarui", status, "ok");
+    } catch (err) {
+      toast("Gagal", err.message, "danger");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function printMeepReport() {
+    const sum = state.meepSummary || { rencana: [], temuan: [] };
+    const rencana = Array.isArray(sum.rencana) ? sum.rencana : [];
+    const bulan = new Date().toLocaleDateString("id-ID", { month: "long", year: "numeric" });
+    $("printArea").innerHTML =
+      '<article class="dbr-paper">' +
+        '<h2>LAPORAN RENCANA KERJA &amp; INSPEKSI MEEP</h2>' +
+        '<h3>KANTOR OJK DAERAH ISTIMEWA YOGYAKARTA</h3>' +
+        '<div class="dbr-meta"><div><div><strong>Periode:</strong> ' + esc(bulan) + '</div><div><strong>Dicetak oleh:</strong> ' + esc(state.user.nama) + '</div><div><strong>Tanggal Cetak:</strong> ' + esc(localDateWib(new Date())) + '</div></div></div>' +
+        '<table class="dbr-table">' +
+          '<thead><tr><th>No</th><th>Pekerjaan MEEP</th><th>Freq</th><th>P1</th><th>P2</th><th>P3</th><th>P4</th><th>Total</th><th>Temuan R/P</th></tr></thead>' +
+          '<tbody>' +
+            rencana.map((r, i) =>
+              '<tr><td>' + (i + 1) + '</td><td>' + esc(r.nama) + '</td><td>' + esc(r.frekuensi) + '</td><td>' + (r.p1 ? "✓" : "-") + '</td><td>' + (r.p2 ? "✓" : "-") + '</td><td>' + (r.p3 ? "✓" : "-") + '</td><td>' + (r.p4 ? "✓" : "-") + '</td><td>' + Number(r.total_inspeksi || 0) + '</td><td>' + Number(r.total_temuan || 0) + '</td></tr>'
+            ).join("") +
+          '</tbody>' +
+        '</table>' +
+        '<div class="dbr-footer">' +
+          '<div class="dbr-sign-grid" style="grid-template-columns:repeat(4,1fr);gap:10px;font-size:10px">' +
+            '<div class="dbr-sign-box"><div>Pelaksana</div><div class="dbr-sign-space"></div><strong>' + esc(state.user.nama) + '</strong></div>' +
+            '<div class="dbr-sign-box"><div>Diperiksa</div><div class="dbr-sign-space"></div><strong>Penyelia MEEP</strong></div>' +
+            '<div class="dbr-sign-box"><div>Diketahui</div><div class="dbr-sign-space"></div><strong>Ka. Perawatan Gedung / BM</strong></div>' +
+            '<div class="dbr-sign-box"><div>Disetujui</div><div class="dbr-sign-space"></div><strong>OJK DIY</strong></div>' +
+          '</div>' +
+        '</div>' +
+      '</article>';
+    window.print();
+  }
+
   async function exportTableCsv(tableKind) {
     if (tableKind === "aset") return exportAssetsCsv();
     const specs = {
@@ -2649,6 +2976,20 @@
         order: "dibuat_pada",
         headers: ["Nama", "Email", "NIP", "Jabatan", "Unit Kerja", "Nomor HP", "Peran", "Status", "Dibuat Pada"],
         map: (r) => [r.nama, r.email, r.nip, r.jabatan, r.unit_kerja, r.nomor_hp, r.peran, r.status, r.dibuat_pada]
+      },
+      meep_inspeksi: {
+        title: "Laporan Inspeksi MEEP SIMETRI",
+        cols: "dibuat_pada, kategori_kode, kode_barcode, nama_unit, lantai, lokasi, sub_modul, shift, status_hasil, catatan, teknisi_nama, status_verifikasi",
+        order: "dibuat_pada",
+        headers: ["Waktu", "Kategori", "Barcode", "Unit", "Lantai", "Lokasi", "Sub Modul", "Shift", "Status", "Catatan", "Teknisi", "Verifikasi"],
+        map: (r) => [r.dibuat_pada, r.kategori_kode, r.kode_barcode, r.nama_unit, r.lantai, r.lokasi, r.sub_modul, r.shift, r.status_hasil, r.catatan, r.teknisi_nama, r.status_verifikasi]
+      },
+      logbook_pegawai: {
+        title: "Logbook Pekerjaan Pegawai SIMETRI",
+        cols: "dibuat_pada, pegawai_nama, pegawai_nip, peran, kategori_kerja, lokasi, kode_target, ringkasan",
+        order: "dibuat_pada",
+        headers: ["Waktu", "Nama Pegawai", "NIP", "Peran", "Kategori Kerja", "Lokasi", "Kode Target", "Ringkasan"],
+        map: (r) => [r.dibuat_pada, r.pegawai_nama, r.pegawai_nip, r.peran, r.kategori_kerja, r.lokasi, r.kode_target, r.ringkasan]
       },
       log_audit: {
         title: "Log Audit SIMETRI",
@@ -2777,6 +3118,18 @@
       else if (id === "newPeriodForm") handleNewPeriodSubmit(e);
       else if (id === "editProfileForm") handleEditProfileSubmit(e);
       else if (id === "changePassForm") handleChangePassSubmit(e);
+      else if (id === "meepBarcodeForm") {
+        e.preventDefault();
+        const code = ($("meepBarcodeInput").value || "").trim().toUpperCase();
+        const found = state.meepPoints.find((p) => String(p.kode_barcode || "").toUpperCase() === code);
+        if (!found) return toast("Titik tidak ditemukan", "Periksa kode barcode titik MEEP.", "warn");
+        state.meepTab = found.jenis_form || "perangkat";
+        state.meepSelectedCategory = found.kategori_kode;
+        state.meepSelectedPoint = found;
+        render();
+        toast("Titik ditemukan", found.nama_unit, "ok");
+      }
+      else if (id === "meepSubmitForm") handleMeepSubmit(e);
     });
 
     document.addEventListener("input", (e) => {
@@ -2786,6 +3139,7 @@
       else if (id === "dbrSearchInput") { state.dbrQuery = val; state.dbrLimit = 15; render(); refocus(id, val); }
       else if (id === "monitorSearchInput") { state.monitorQuery = val; state.monitorLimit = 15; render(); refocus(id, val); }
       else if (id === "catalogSearchInput") { state.catalogQuery = val; state.catalogLimit = 24; scheduleCatalogAssetsLoad(); }
+      else if (id === "logbookSearchInput") { state.logbookQuery = val; render(); refocus(id, val); }
       else if (id === "userSearchInput") { state.userQuery = val; render(); refocus(id, val); }
       else if (id === "auditSearchInput") { state.auditQuery = val; render(); refocus(id, val); }
     });
@@ -2795,6 +3149,13 @@
       else if (e.target.id === "catalogRoomSelect") { state.catalogRoom = e.target.value; state.catalogLimit = 24; loadCatalogAssets(); }
       else if (e.target.id === "catalogCondSelect") { state.catalogCondition = e.target.value; state.catalogLimit = 24; loadCatalogAssets(); }
       else if (e.target.id === "catalogPhotoSelect") { state.catalogPhotoFilter = e.target.value; state.catalogLimit = 24; loadCatalogAssets(); }
+      else if (e.target.id === "meepCatSelect") { state.meepSelectedCategory = e.target.value; state.meepSelectedPoint = null; render(); }
+      else if (e.target.id === "meepPointSelect") {
+        state.meepSelectedPoint = state.meepPoints.find((p) => p.id === e.target.value) || null;
+        render();
+      }
+      else if (e.target.id === "meepShiftSelect") { state.meepShift = e.target.value; }
+      else if (e.target.id === "logbookCatSelect") { state.logbookCategory = e.target.value; render(); }
     });
 
     document.addEventListener("click", async (e) => {
@@ -2822,6 +3183,7 @@
       if (action === "open-quick-dock") return openQuickDockModal();
       if (action === "quick-dock-scan") { closeModal(); state.scanMode = "bebas"; return route("scan"); }
       if (action === "quick-dock-rooms") { closeModal(); return route("rooms"); }
+      if (action === "quick-dock-meep") { closeModal(); return route("meep"); }
       if (action === "quick-dock-issue") { closeModal(); return openIssueModal(""); }
       if (action === "quick-dock-new-asset") { closeModal(); return openNewAssetModal("", ""); }
       if (action === "route") return route(target.getAttribute("data-page"));
@@ -2887,6 +3249,11 @@
       if (action === "cat-filter") { state.catalogCategory = target.getAttribute("data-cat") || ""; state.catalogLimit = 24; return loadCatalogAssets(); }
       if (action === "more-catalog") { state.catalogLimit += 24; return loadCatalogAssets(); }
       if (action === "mon-filter") { state.monitorStatusFilter = target.getAttribute("data-status") || ""; state.monitorLimit = 15; return render(); }
+      if (action === "meep-tab") { state.meepTab = target.getAttribute("data-tab") || "perangkat"; return render(); }
+      if (action === "meep-status") { state.meepStatusChoice = target.getAttribute("data-val") || "B"; return render(); }
+      if (action === "verify-meep") return verifyMeepInspection(target.getAttribute("data-id"), target.getAttribute("data-status"));
+      if (action === "print-meep-report") return printMeepReport();
+      if (action === "refresh-logbook") return loadLogbookData();
       if (action === "open-edit-user") return openEditUserModal(target.getAttribute("data-id"));
       if (action === "open-new-period") return openNewPeriodModal();
       if (action === "run-diagnostic") {
