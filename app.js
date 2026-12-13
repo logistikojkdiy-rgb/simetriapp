@@ -120,6 +120,7 @@
     logbookList: [],
     logbookQuery: "",
     logbookCategory: "",
+    sideMenuQuery: "",
     notifications: [],
     unreadNotifCount: 0,
     usersList: [],
@@ -574,13 +575,46 @@
     return (ACCESS[state.user.peran] || []).includes(page);
   }
 
+  function collapseWrap(title, metaHtml, bodyHtml, openByDefault) {
+    const chevron = '<svg class="collapse-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+    return (
+      '<details class="collapse-card"' + (openByDefault ? " open" : "") + '>' +
+        '<summary>' +
+          '<span>' + esc(title) + '</span>' +
+          '<span class="collapse-summary-meta">' + (metaHtml || "") + chevron + '</span>' +
+        '</summary>' +
+        '<div class="collapse-body">' + bodyHtml + '</div>' +
+      '</details>'
+    );
+  }
+
   function renderNav() {
-    const allowed = MENU_ITEMS.filter((m) => can(m[0]));
-    $("sideNav").innerHTML = allowed.map((m) =>
-      '<button type="button" class="' + (state.page === m[0] ? "active" : "") + '" data-action="route" data-page="' + m[0] + '">' +
-        ICONS[m[2]] + '<span>' + esc(m[1]) + '</span>' +
-      '</button>'
-    ).join("");
+    const q = (state.sideMenuQuery || "").trim().toLowerCase();
+    const groups = [
+      ["Operasional", ["home", "rooms", "scan", "activity"]],
+      ["MEEP & Logbook", ["meep", "logbook"]],
+      ["Laporan & Katalog", ["media", "dbr", "catalog", "monitor"]],
+      ["Pengaturan", ["users", "admin", "profile"]]
+    ];
+    $("sideNav").innerHTML = groups.map((g) => {
+      const items = g[1]
+        .map((id) => MENU_ITEMS.find((m) => m[0] === id))
+        .filter((m) => m && can(m[0]) && (!q || m[1].toLowerCase().includes(q)));
+      if (!items.length) return "";
+      const hasActive = items.some((m) => m[0] === state.page);
+      return (
+        '<details class="nav-group"' + (q || hasActive || g[0] === "Operasional" || g[0] === "MEEP & Logbook" ? " open" : "") + '>' +
+          '<summary>' + esc(g[0]) + '</summary>' +
+          '<div class="nav-group-items">' +
+            items.map((m) =>
+              '<button type="button" class="' + (state.page === m[0] ? "active" : "") + '" data-action="route" data-page="' + m[0] + '">' +
+                ICONS[m[2]] + '<span>' + esc(m[1]) + '</span>' +
+              '</button>'
+            ).join("") +
+          '</div>' +
+        '</details>'
+      );
+    }).join("");
 
     const renderTab = (m) =>
       '<button type="button" class="nav-tab' + (state.page === m[0] ? " active" : "") + '" data-action="route" data-page="' + m[0] + '">' +
@@ -962,15 +996,19 @@
         '</div>' +
       '</div>' +
       sessionHtml +
-      '<div class="section-head"><div><h2>Menu Layanan</h2></div></div>' +
-      '<div class="quick-grid">' +
-        quick.map((m) =>
-          '<button type="button" class="quick-tile" data-action="route" data-page="' + m[0] + '">' +
-            '<span class="tile-icon ' + (toneByPage[m[0]] || "") + '">' + ICONS[m[2]] + '</span>' +
-            '<span>' + esc(m[1]) + '</span>' +
-          '</button>'
-        ).join("") +
-      '</div>'
+      collapseWrap(
+        "Menu Layanan Cepat",
+        '<span class="badge badge-info">' + quick.length + ' modul</span>',
+        '<div class="quick-grid">' +
+          quick.map((m) =>
+            '<button type="button" class="quick-tile" data-action="route" data-page="' + m[0] + '">' +
+              '<span class="tile-icon ' + (toneByPage[m[0]] || "") + '">' + ICONS[m[2]] + '</span>' +
+              '<span>' + esc(m[1]) + '</span>' +
+            '</button>'
+          ).join("") +
+        '</div>',
+        true
+      )
     );
   }
 
@@ -1523,20 +1561,22 @@
         '<div class="card kpi-box"><span>Aset Terverifikasi</span><strong>' + totalDone.toLocaleString("id-ID") + ' / ' + totalAssets.toLocaleString("id-ID") + '</strong></div>' +
       '</div>' +
       (zoneList.length
-        ? '<div class="card" style="margin-bottom:14px">' +
-            '<div class="row-actions" style="justify-content:space-between;margin-bottom:10px"><h3 style="margin:0;font-size:14.5px">Progres per Zona / Lantai</h3>' + (state.realtimeConnected ? '<span class="live-dot">Live</span>' : '') + '</div>' +
+        ? collapseWrap(
+            "Progres per Zona / Lantai",
+            state.realtimeConnected ? '<span class="live-dot">Live</span>' : "",
             '<div class="grid g2">' +
               zoneList.map((z) => {
                 const zp = z.total ? Math.round((z.done / z.total) * 100) : 0;
                 return (
-                  '<div style="padding:8px 10px;border-radius:10px;background:var(--surface-subtle)">' +
+                  '<div style="padding:8px 10px;border-radius:8px;background:var(--surface-subtle)">' +
                     '<div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px"><strong>Zona ' + esc(z.zone) + ' (' + z.rooms + ' ruang)</strong><span>' + z.done + '/' + z.total + ' (' + zp + '%)</span></div>' +
                     '<div class="progress-bar' + (zp >= 100 ? " ok" : "") + '"><span style="width:' + Math.min(zp, 100) + '%"></span></div>' +
                   '</div>'
                 );
               }).join("") +
-            '</div>' +
-          '</div>'
+            '</div>',
+            true
+          )
         : '') +
       '<div class="toolbar" style="margin-bottom:10px">' +
         '<input id="monitorSearchInput" class="control" type="search" placeholder="Cari ruangan di monitoring..." value="' + esc(state.monitorQuery) + '">' +
@@ -1673,25 +1713,31 @@
       '</div>';
 
     return (
-      '<div class="grid g2" style="margin-bottom:14px">' +
-        '<div class="card">' +
-          '<span class="badge badge-ok">Periode Aktif</span>' +
-          '<h3 style="margin:8px 0 4px;font-size:15px">' + esc(state.activePeriod ? state.activePeriod.nama : "Opname Berjalan") + '</h3>' +
-          '<p style="margin:0 0 12px;font-size:12px;color:var(--ink-muted)">Kelola pergantian semester atau reset status opname.</p>' +
-          '<button type="button" class="btn btn-primary btn-sm" data-action="open-new-period">Mulai Periode Baru</button>' +
-        '</div>' +
-        '<div class="card">' +
-          '<h3 style="margin:0 0 4px;font-size:15px">Kontrol Super Admin</h3>' +
-          '<p style="margin:0 0 12px;font-size:12px;color:var(--ink-muted)">Kelola akun pegawai, penandatangan DBR, dan uji koneksi.</p>' +
-          '<div class="row-actions">' +
-            '<button type="button" class="btn btn-outline btn-sm" data-action="route" data-page="users">Kelola Pengguna</button>' +
-            '<button type="button" class="btn btn-outline btn-sm" data-action="open-admin-dbr-signers">Penandatangan DBR</button>' +
-            '<button type="button" class="btn btn-soft btn-sm" data-action="run-diagnostic">Uji Sistem</button>' +
+      collapseWrap(
+        "Periode Opname & Kontrol Super Admin",
+        '<span class="badge badge-ok">Aktif</span>',
+        '<div class="grid g2">' +
+          '<div class="card" style="box-shadow:none">' +
+            '<span class="badge badge-ok">Periode Aktif</span>' +
+            '<h3 style="margin:8px 0 4px;font-size:15px">' + esc(state.activePeriod ? state.activePeriod.nama : "Opname Berjalan") + '</h3>' +
+            '<p style="margin:0 0 12px;font-size:12px;color:var(--ink-muted)">Kelola pergantian semester atau reset status opname.</p>' +
+            '<button type="button" class="btn btn-primary btn-sm" data-action="open-new-period">Mulai Periode Baru</button>' +
           '</div>' +
-        '</div>' +
-      '</div>' +
-      '<div class="card" style="margin-bottom:14px">' +
-        '<h3 style="margin:0 0 4px;font-size:15px">Pusat Ekspor Data (CSV Siap Excel)</h3>' +
+          '<div class="card" style="box-shadow:none">' +
+            '<h3 style="margin:0 0 4px;font-size:15px">Kontrol Super Admin</h3>' +
+            '<p style="margin:0 0 12px;font-size:12px;color:var(--ink-muted)">Kelola akun pegawai, penandatangan DBR, dan uji koneksi.</p>' +
+            '<div class="row-actions">' +
+              '<button type="button" class="btn btn-outline btn-sm" data-action="route" data-page="users">Kelola Pengguna</button>' +
+              '<button type="button" class="btn btn-outline btn-sm" data-action="open-admin-dbr-signers">Penandatangan DBR</button>' +
+              '<button type="button" class="btn btn-soft btn-sm" data-action="run-diagnostic">Uji Sistem</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>',
+        true
+      ) +
+      collapseWrap(
+        "Pusat Ekspor Data (CSV Siap Excel)",
+        '<span class="badge badge-info">8 tabel</span>',
         '<p style="margin:0 0 12px;font-size:12px;color:var(--ink-muted)">Unduh seluruh data operasional dengan proteksi anti-formula injection.</p>' +
         '<div class="row-actions">' +
           '<button type="button" class="btn btn-primary btn-sm" data-action="export-table" data-table="aset">Master Aset</button>' +
@@ -1702,13 +1748,18 @@
           '<button type="button" class="btn btn-outline btn-sm" data-action="export-table" data-table="meep_inspeksi">Inspeksi MEEP</button>' +
           '<button type="button" class="btn btn-outline btn-sm" data-action="export-table" data-table="logbook_pegawai">Logbook Pegawai</button>' +
           '<button type="button" class="btn btn-outline btn-sm" data-action="export-table" data-table="log_audit">Log Audit</button>' +
+        '</div>',
+        true
+      ) +
+      collapseWrap(
+        "Log Audit Aktivitas",
+        '<span class="badge badge-info">' + logs.length + ' entri</span>',
+        '<div class="toolbar" style="margin-bottom:12px">' +
+          '<input id="auditSearchInput" class="control" type="search" placeholder="Filter aksi, email, atau kode aset..." value="' + esc(state.auditQuery) + '">' +
         '</div>' +
-      '</div>' +
-      '<div class="section-head"><div><h2>Log Audit Aktivitas</h2></div></div>' +
-      '<div class="toolbar" style="margin-bottom:12px">' +
-        '<input id="auditSearchInput" class="control" type="search" placeholder="Filter aksi, email, atau kode aset..." value="' + esc(state.auditQuery) + '">' +
-      '</div>' +
-      desktopTable + mobileCards
+        desktopTable + mobileCards,
+        false
+      )
     );
   }
 
@@ -1772,7 +1823,11 @@
             ).join("") + '</div>'
           : '<div class="card empty-state"><p>Tidak ada temuan R/P terbuka.</p></div>');
 
-      return subTabs + '<div class="section-head"><div><h2>Matriks Rencana Kerja MEEP</h2><p>Otomatis tercentang dari inspeksi lapangan</p></div></div>' + tableHtml + temuanHtml;
+      return (
+        subTabs +
+        collapseWrap("Matriks Rencana Kerja MEEP", '<span class="badge badge-info">' + rencana.length + ' pekerjaan</span>', tableHtml, true) +
+        collapseWrap("Temuan Status R / P & Cetak Laporan", '<span class="badge badge-warn">' + temuan.length + ' temuan</span>', temuanHtml, true)
+      );
     }
 
     const tabCats = cats.filter((c) => c.sub_modul === tab);
@@ -3225,7 +3280,8 @@
     document.addEventListener("input", (e) => {
       const id = e.target.id;
       const val = e.target.value;
-      if (id === "roomSearchInput") { state.roomQuery = val; state.roomsLimit = 15; render(); refocus(id, val); }
+      if (id === "sideFilterInput") { state.sideMenuQuery = val; renderNav(); }
+      else if (id === "roomSearchInput") { state.roomQuery = val; state.roomsLimit = 15; render(); refocus(id, val); }
       else if (id === "dbrSearchInput") { state.dbrQuery = val; state.dbrLimit = 15; render(); refocus(id, val); }
       else if (id === "monitorSearchInput") { state.monitorQuery = val; state.monitorLimit = 15; render(); refocus(id, val); }
       else if (id === "catalogSearchInput") { state.catalogQuery = val; state.catalogLimit = 24; scheduleCatalogAssetsLoad(); }

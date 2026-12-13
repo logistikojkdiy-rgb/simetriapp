@@ -1,5 +1,5 @@
 // SIMETRI v1.0.0 - Service Worker (Network-first untuk API, Cache-first untuk App Shell)
-const CACHE_NAME = "simetri-v1-shell-7";
+const CACHE_NAME = "simetri-v1-shell-8";
 const SHELL_FILES = [
   "./",
   "./index.html",
