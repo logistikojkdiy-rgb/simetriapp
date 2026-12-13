@@ -1880,7 +1880,12 @@
       const topActions =
         '<div class="section-head" style="margin-top:0">' +
           '<div><h2>Laporan Kerja Teknisi &amp; Petugas</h2><p>' + laps.length + ' laporan · Total biaya: Rp ' + totalBiaya.toLocaleString("id-ID") + '</p></div>' +
-          '<button type="button" class="btn btn-primary btn-sm" data-action="open-new-laporan">+ Laporan Baru</button>' +
+          '<div class="row-actions">' +
+            '<button type="button" class="btn btn-outline btn-sm" data-action="open-laporan-ojk-preview">Preview OJK</button>' +
+            '<button type="button" class="btn btn-outline btn-sm" data-action="export-laporan-word">Word</button>' +
+            '<button type="button" class="btn btn-outline btn-sm" data-action="export-laporan-excel">Excel</button>' +
+            '<button type="button" class="btn btn-primary btn-sm" data-action="open-new-laporan">+ Laporan Baru</button>' +
+          '</div>' +
         '</div>' +
         renderDateFilterBar("meep", state.meepFilterPreset, state.meepFilterFrom, state.meepFilterTo) +
         '<div class="chip-row">' +
@@ -3705,6 +3710,201 @@
     }
   }
 
+  function getFilteredLaporanInfo() {
+    const laps = (state.laporanList || []).filter((l) => {
+      if (!matchDateRange(l.tanggal || l.dibuat_pada, state.meepFilterPreset, state.meepFilterFrom, state.meepFilterTo)) return false;
+      if (state.laporanStatusFilter && l.status !== state.laporanStatusFilter) return false;
+      return true;
+    });
+    const periodeLabel = state.meepFilterFrom || state.meepFilterTo
+      ? (state.meepFilterFrom || "...") + " s.d. " + (state.meepFilterTo || "...")
+      : (state.meepFilterPreset === "hari" ? "Hari Ini" : state.meepFilterPreset === "minggu" ? "7 Hari Terakhir" : state.meepFilterPreset === "bulan" ? "Bulan Berjalan" : "Semua Periode");
+    return { laps, periodeLabel };
+  }
+
+  async function buildLaporanOjkHtml(laps, periodeLabel) {
+    const allPaths = [];
+    laps.forEach((l) => {
+      if (Array.isArray(l.laporan_kerja_foto)) {
+        l.laporan_kerja_foto.forEach((f) => { if (f.storage_path) allPaths.push(f.storage_path); });
+      }
+    });
+    const signedMap = {};
+    if (allPaths.length) {
+      try {
+        const { data: signed } = await state.sb.storage.from("media-aset").createSignedUrls(allPaths.slice(0, 60), 3600);
+        if (Array.isArray(signed)) signed.forEach((s) => { if (s && s.path && s.signedUrl) signedMap[s.path] = s.signedUrl; });
+      } catch (_) {}
+    }
+
+    const byJenis = {};
+    let totalBiaya = 0;
+    const biayaRows = [];
+    laps.forEach((l) => {
+      byJenis[l.jenis_pekerjaan] = (byJenis[l.jenis_pekerjaan] || 0) + 1;
+      if (Array.isArray(l.laporan_kerja_biaya)) {
+        l.laporan_kerja_biaya.forEach((b) => {
+          const rp = Number(b.jumlah_rp || 0);
+          totalBiaya += rp;
+          biayaRows.push({ nomor: l.nomor_laporan, tanggal: l.tanggal, uraian: b.uraian, jumlah_rp: rp });
+        });
+      }
+    });
+    const jenisSummary = Object.keys(byJenis).map((k) => k + ": " + byJenis[k]).join(" · ") || "-";
+    const docRef = "LAP-OJK-" + new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    const verifUrl = "https://logistikojkdiy-rgb.github.io/simetriapp/verifikasi.html?ref=" + encodeURIComponent(docRef) + "&jenis=" + encodeURIComponent("Laporan Kerja Teknisi") + "&tgl=" + encodeURIComponent(localDateWib(new Date())) + "&oleh=" + encodeURIComponent(state.user.nama);
+    const qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=56x56&data=" + encodeURIComponent(verifUrl);
+
+    const photoSections = laps.filter((l) => Array.isArray(l.laporan_kerja_foto) && l.laporan_kerja_foto.length).map((l) =>
+      '<div style="margin-top:12px">' +
+        '<div style="font-size:11px;font-weight:700;color:#7d1022">' + esc(l.nomor_laporan) + ' · ' + esc(l.jenis_pekerjaan) + ' (' + esc(l.lokasi) + ')</div>' +
+        '<div class="report-photo-grid">' +
+          l.laporan_kerja_foto.slice(0, 10).map((f, idx) =>
+            '<div class="report-photo-box">' +
+              (signedMap[f.storage_path] ? '<img src="' + esc(signedMap[f.storage_path]) + '" alt="Foto ' + (idx + 1) + '">' : '') +
+              '<div>Foto ' + (idx + 1) + '</div>' +
+            '</div>'
+          ).join("") +
+        '</div>' +
+      '</div>'
+    ).join("");
+
+    return (
+      '<article class="dbr-paper">' +
+        '<div style="display:flex;align-items:center;gap:14px;border-bottom:2px solid #7d1022;padding-bottom:10px;margin-bottom:12px">' +
+          '<img src="./logo-ojk.png" alt="Logo OJK" width="96" height="44" style="object-fit:contain">' +
+          '<div>' +
+            '<div style="font-size:11px;font-weight:700;color:#7d1022;letter-spacing:0.06em">OTORITAS JASA KEUANGAN</div>' +
+            '<h2 style="text-align:left;margin:2px 0;font-size:15px">KANTOR OJK DAERAH ISTIMEWA YOGYAKARTA</h2>' +
+            '<div style="font-size:11px;color:#52525b">LAPORAN KERJA, PEMELIHARAAN &amp; ANGGARAN TEKNISI</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="dbr-meta"><div>' +
+          '<div><strong>Nomor Dokumen:</strong> ' + esc(docRef) + '</div>' +
+          '<div><strong>Periode Laporan:</strong> ' + esc(periodeLabel) + '</div>' +
+          '<div><strong>Ringkasan:</strong> ' + laps.length + ' kegiatan (' + esc(jenisSummary) + ') · Total Biaya: Rp ' + totalBiaya.toLocaleString("id-ID") + '</div>' +
+        '</div></div>' +
+        '<table class="dbr-table">' +
+          '<thead><tr><th>No</th><th>Nomor</th><th>Tanggal &amp; Jam</th><th>Petugas</th><th>Jenis &amp; Lokasi</th><th>Uraian &amp; Hasil</th><th>Status</th></tr></thead>' +
+          '<tbody>' +
+            (laps.length
+              ? laps.map((l, idx) =>
+                  '<tr><td>' + (idx + 1) + '</td><td>' + esc(l.nomor_laporan) + '</td><td>' + esc(l.tanggal + ' ' + l.jam_mulai + (l.jam_selesai ? '-' + l.jam_selesai : '')) + '</td><td>' + esc(l.petugas_nama) + '</td><td>' + esc(l.jenis_pekerjaan + ' · ' + l.lokasi) + '</td><td>' + esc(l.uraian_kegiatan + (l.hasil ? ' [' + l.hasil + ']' : '')) + '</td><td><strong>' + esc(l.status) + '</strong></td></tr>'
+                ).join("")
+              : '<tr><td colspan="7" style="text-align:center">Tidak ada laporan kerja pada periode ini.</td></tr>') +
+          '</tbody>' +
+        '</table>' +
+        (biayaRows.length
+          ? '<div style="margin-top:14px"><strong style="font-size:12px">REKAP PENGELUARAN / ANGGARAN PERBAIKAN</strong>' +
+              '<table class="dbr-table" style="margin-top:6px"><thead><tr><th>No</th><th>Nomor Laporan</th><th>Tanggal</th><th>Uraian Pengeluaran</th><th>Jumlah (Rp)</th></tr></thead><tbody>' +
+              biayaRows.map((b, i) => '<tr><td>' + (i + 1) + '</td><td>' + esc(b.nomor) + '</td><td>' + esc(b.tanggal) + '</td><td>' + esc(b.uraian) + '</td><td style="text-align:right">Rp ' + b.jumlah_rp.toLocaleString("id-ID") + '</td></tr>').join("") +
+              '<tr><td colspan="4" style="text-align:right"><strong>TOTAL PENGELUARAN</strong></td><td style="text-align:right"><strong>Rp ' + totalBiaya.toLocaleString("id-ID") + '</strong></td></tr>' +
+              '</tbody></table></div>'
+          : '') +
+        (photoSections ? '<div style="margin-top:14px"><strong style="font-size:12px">LAMPIRAN DOKUMENTASI FOTO PEKERJAAN</strong>' + photoSections + '</div>' : '') +
+        '<div class="dbr-footer">' +
+          '<div class="dbr-sign-grid" style="grid-template-columns:repeat(3,1fr);gap:14px;font-size:11px">' +
+            '<div class="dbr-sign-box"><div>Pelaksana</div><div class="dbr-sign-space"></div><strong>' + esc(state.user.nama) + '</strong></div>' +
+            '<div class="dbr-sign-box"><div>Diperiksa</div><div class="dbr-sign-space"></div><strong>Supervisor Logistik &amp; MEEP</strong></div>' +
+            '<div class="dbr-sign-box"><div>Mengetahui</div><div class="dbr-sign-space"></div><strong>Kepala Subbagian Logistik</strong></div>' +
+          '</div>' +
+          '<div class="dbr-qr-footer"><img src="' + qrUrl + '" alt="QR Verifikasi" width="52" height="52"><div>Verifikasi QR</div></div>' +
+        '</div>' +
+      '</article>'
+    );
+  }
+
+  async function openLaporanOjkPreview() {
+    const { laps, periodeLabel } = getFilteredLaporanInfo();
+    setLoading(true, "Menyusun Preview Laporan OJK", "");
+    try {
+      const html = await buildLaporanOjkHtml(laps, periodeLabel);
+      openModal(
+        "Preview Laporan Resmi OJK",
+        periodeLabel + " · " + laps.length + " laporan",
+        '<div id="dbrSheetWrap" class="dbr-sheet-wrap"><div class="dbr-scale-box">' + html + '</div></div>',
+        '<button type="button" class="btn btn-soft" data-action="close-modal">Tutup</button>' +
+        '<button type="button" class="btn btn-outline" data-action="export-laporan-word">Word (.doc)</button>' +
+        '<button type="button" class="btn btn-outline" data-action="export-laporan-excel">Excel (.xlsx)</button>' +
+        '<button type="button" class="btn btn-primary" data-action="print-laporan-ojk-pdf">Cetak / Simpan PDF</button>'
+      );
+      applyDbrScale();
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function printLaporanOjkPdf() {
+    const { laps, periodeLabel } = getFilteredLaporanInfo();
+    setLoading(true, "Menyiapkan PDF A4", "");
+    try {
+      $("printArea").innerHTML = await buildLaporanOjkHtml(laps, periodeLabel);
+      window.print();
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function exportLaporanOjkWord() {
+    const { laps, periodeLabel } = getFilteredLaporanInfo();
+    setLoading(true, "Menyiapkan Dokumen Word", "");
+    try {
+      const bodyHtml = await buildLaporanOjkHtml(laps, periodeLabel);
+      const docHtml = '<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;font-size:11pt}table{width:100%;border-collapse:collapse}th,td{border:1px solid #888;padding:5px}th{background:#7d1022;color:#fff}</style></head><body>' + bodyHtml + '</body></html>';
+      const blob = new Blob(["\uFEFF" + docHtml], { type: "application/msword" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "Laporan Kerja OJK SIMETRI " + new Date().toISOString().slice(0, 10) + ".doc";
+      a.click();
+      URL.revokeObjectURL(url);
+      toast("Word diunduh", laps.length + " laporan diekspor.", "ok");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function exportLaporanOjkExcel() {
+    if (!window.XLSX) return toast("Menunggu library Excel", "Muat ulang halaman jika gagal.", "warn");
+    const { laps, periodeLabel } = getFilteredLaporanInfo();
+    const wb = window.XLSX.utils.book_new();
+    const kegiatanRows = laps.map((l, i) => ({
+      No: i + 1,
+      Nomor_Laporan: l.nomor_laporan,
+      Tanggal: l.tanggal,
+      Jam: l.jam_mulai + (l.jam_selesai ? "-" + l.jam_selesai : ""),
+      Petugas: l.petugas_nama,
+      Jenis_Pekerjaan: l.jenis_pekerjaan,
+      Lokasi: l.lokasi,
+      Uraian_Kegiatan: l.uraian_kegiatan,
+      Hasil: l.hasil || "-",
+      Status: l.status,
+      Jumlah_Foto: Array.isArray(l.laporan_kerja_foto) ? l.laporan_kerja_foto.length : 0
+    }));
+    const biayaRows = [];
+    let totalBiaya = 0;
+    laps.forEach((l) => {
+      if (Array.isArray(l.laporan_kerja_biaya)) {
+        l.laporan_kerja_biaya.forEach((b) => {
+          const rp = Number(b.jumlah_rp || 0);
+          totalBiaya += rp;
+          biayaRows.push({ Nomor_Laporan: l.nomor_laporan, Tanggal: l.tanggal, Petugas: l.petugas_nama, Uraian_Biaya: b.uraian, Jumlah_Rp: rp });
+        });
+      }
+    });
+    const summaryRows = [
+      { Keterangan: "Instansi", Nilai: "Kantor OJK Daerah Istimewa Yogyakarta" },
+      { Keterangan: "Periode", Nilai: periodeLabel },
+      { Keterangan: "Total Kegiatan", Nilai: laps.length },
+      { Keterangan: "Total Pengeluaran (Rp)", Nilai: totalBiaya }
+    ];
+    window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(summaryRows), "Ringkasan");
+    window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(kegiatanRows.length ? kegiatanRows : [{ Info: "Kosong" }]), "Kegiatan");
+    window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(biayaRows.length ? biayaRows : [{ Info: "Tidak ada biaya" }]), "Biaya");
+    window.XLSX.writeFile(wb, "Laporan Kerja OJK SIMETRI " + new Date().toISOString().slice(0, 10) + ".xlsx");
+    toast("Excel (.xlsx) diunduh", laps.length + " laporan diekspor.", "ok");
+  }
+
   async function toggleMeepPointActive(id, currentAktif) {
     setLoading(true, "Memperbarui status titik", "");
     try {
@@ -4046,6 +4246,10 @@
       if (action === "meep-subcheck") { state.meepSubCheck = target.getAttribute("data-val") || "perangkat"; return render(false); }
       if (action === "lk-status-filter") { state.laporanStatusFilter = target.getAttribute("data-val") || ""; return render(false); }
       if (action === "open-new-laporan") return openLaporanKerjaModal(null);
+      if (action === "open-laporan-ojk-preview") return openLaporanOjkPreview();
+      if (action === "print-laporan-ojk-pdf") return printLaporanOjkPdf();
+      if (action === "export-laporan-word") return exportLaporanOjkWord();
+      if (action === "export-laporan-excel") return exportLaporanOjkExcel();
       if (action === "edit-laporan") return openLaporanKerjaModal(target.getAttribute("data-id"));
       if (action === "open-review-laporan") return openReviewLaporanModal(target.getAttribute("data-id"));
       if (action === "lk-del-photo") { state.lkDraftPhotos.splice(Number(target.getAttribute("data-idx")), 1); return renderLkPhotoPreview(); }

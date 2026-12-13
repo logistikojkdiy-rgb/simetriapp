@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Verifikasi Dokumen SIMETRI | OJK DIY</title>
+  <link rel="icon" type="image/png" href="./logo-ojk.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body style="background:#fafafa;padding:24px 16px">
+  <main style="max-width:540px;margin:24px auto">
+    <div class="id-card-simetri">
+      <div class="id-card-head">
+        <div class="id-card-brand">
+          <img src="./logo-ojk.png" alt="Logo OJK" width="38" height="38">
+          <div>
+            <strong style="font-size:13px;letter-spacing:0.06em">VERIFIKASI DOKUMEN RESMI</strong>
+            <div style="font-size:11px;opacity:0.9">SIMETRI · Kantor OJK Daerah Istimewa Yogyakarta</div>
+          </div>
+        </div>
+        <span class="badge" style="background:rgba(255,255,255,0.2);color:#fff">Tervalidasi</span>
+      </div>
+      <div style="padding:20px" id="verifBody">
+        <p style="margin:0;color:#52525b">Memuat rincian dokumen...</p>
+      </div>
+    </div>
+  </main>
+  <script>
+    (function () {
+      var p = new URLSearchParams(window.location.search);
+      var ref = p.get("ref") || "-";
+      var jenis = p.get("jenis") || "Laporan Resmi SIMETRI";
+      var tgl = p.get("tgl") || "-";
+      var oleh = p.get("oleh") || "Petugas OJK DIY";
+      var esc = function (s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); };
+      document.getElementById("verifBody").innerHTML =
+        '<div class="grid g2" style="margin-bottom:14px">' +
+          '<div class="kpi-box"><span>Nomor / Kode</span><strong class="mono" style="font-size:13px">' + esc(ref) + '</strong></div>' +
+          '<div class="kpi-box"><span>Jenis Dokumen</span><strong style="font-size:13px">' + esc(jenis) + '</strong></div>' +
+          '<div class="kpi-box"><span>Tanggal Cetak</span><strong style="font-size:13px">' + esc(tgl) + '</strong></div>' +
+          '<div class="kpi-box"><span>Diterbitkan Oleh</span><strong style="font-size:13px">' + esc(oleh) + '</strong></div>' +
+        '</div>' +
+        '<p style="margin:0;font-size:12.5px;color:#52525b">Dokumen ini diterbitkan secara resmi oleh sistem <strong>SIMETRI</strong> Kantor OJK Daerah Istimewa Yogyakarta.</p>';
+    })();
+  </script>
+</body>
+</html>
