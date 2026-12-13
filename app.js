@@ -89,6 +89,17 @@
     issues: [],
     missingPhotoAssets: [],
     catalogSummary: null,
+    catalogAssets: [],
+    catalogThumbs: {},
+    catalogQuery: "",
+    catalogCategory: "",
+    catalogRoom: "",
+    catalogCondition: "",
+    catalogPhotoFilter: "",
+    catalogLimit: 24,
+    realtimeChannel: null,
+    realtimeConnected: false,
+    realtimeTimer: null,
     usersList: [],
     userQuery: "",
     auditLogs: [],
@@ -101,7 +112,8 @@
     roomQuery: "",
     roomStatusFilter: "",
     dbrQuery: "",
-    monitorQuery: ""
+    monitorQuery: "",
+    monitorStatusFilter: ""
   };
 
   const scanner = {
@@ -258,6 +270,7 @@
 
   function showLoginScreen() {
     stopScanner();
+    stopRealtimeSync();
     $("app").classList.add("hidden");
     $("loginPage").classList.remove("hidden");
   }
@@ -291,6 +304,7 @@
       renderNav();
       route("home");
       await loadInitialData();
+      startRealtimeSync();
       syncOfflineQueue(false);
     } catch (err) {
       showLoginScreen();
@@ -607,7 +621,10 @@
     if ((page === "rooms" || page === "monitor" || page === "dbr") && !state.rooms.length) loadRooms();
     if (page === "activity") loadIssues();
     if (page === "media") loadMissingPhotoAssets();
-    if (page === "catalog") loadCatalogSummary();
+    if (page === "catalog") {
+      if (!state.catalogSummary) loadCatalogSummary();
+      loadCatalogAssets();
+    }
     if (page === "users") loadUsersList();
     if (page === "admin") { loadAuditLogs(); loadActivePeriod(); }
   }
@@ -675,6 +692,89 @@
   async function loadCatalogSummary() {
     const { data, error } = await state.sb.rpc("ringkasan_katalog_simetri");
     if (!error && data) { state.catalogSummary = data; render(); }
+  }
+
+  let catalogQueryTimer = null;
+  function scheduleCatalogAssetsLoad() {
+    clearTimeout(catalogQueryTimer);
+    catalogQueryTimer = setTimeout(() => { loadCatalogAssets(); }, 260);
+  }
+
+  async function loadCatalogAssets() {
+    let q = state.sb
+      .from("aset")
+      .select("id, kode_inventaris, nama_aset, kategori, merek, kode_ruangan, nama_ruangan, tahun_perolehan, kondisi, status_opname, foto_utama_path")
+      .eq("status_data", "aktif");
+
+    if (state.catalogCategory) q = q.eq("kategori", state.catalogCategory);
+    if (state.catalogRoom) q = q.eq("kode_ruangan", state.catalogRoom);
+    if (state.catalogCondition) q = q.eq("kondisi", state.catalogCondition);
+    if (state.catalogPhotoFilter === "ada") q = q.not("foto_utama_path", "is", null).neq("foto_utama_path", "");
+    if (state.catalogPhotoFilter === "belum") q = q.or("foto_utama_path.is.null,foto_utama_path.eq.");
+
+    const term = state.catalogQuery.trim();
+    if (term) {
+      const safe = term.replace(/[,()]/g, " ");
+      q = q.or("nama_aset.ilike.%" + safe + "%,kode_inventaris.ilike.%" + safe + "%,merek.ilike.%" + safe + "%");
+    }
+
+    const { data, error } = await q.order("nama_aset", { ascending: true }).limit(state.catalogLimit);
+    if (error || !Array.isArray(data)) return;
+
+    state.catalogAssets = data;
+    const paths = data.map((a) => a.foto_utama_path).filter((p) => p && !state.catalogThumbs[p]);
+    if (paths.length) {
+      try {
+        const { data: signed } = await state.sb.storage.from("media-aset").createSignedUrls(paths, 3600);
+        if (Array.isArray(signed)) {
+          signed.forEach((item) => {
+            if (item && item.path && item.signedUrl) state.catalogThumbs[item.path] = item.signedUrl;
+          });
+        }
+      } catch (_) {}
+    }
+    if (state.page === "catalog") {
+      const wasSearch = document.activeElement && document.activeElement.id === "catalogSearchInput";
+      render();
+      if (wasSearch) refocus("catalogSearchInput", state.catalogQuery);
+    }
+  }
+
+  function startRealtimeSync() {
+    if (!state.sb || state.realtimeChannel) return;
+    try {
+      const ch = state.sb.channel("simetri-live");
+      ["aset", "pengajuan", "media_aset", "notifikasi_sistem"].forEach((tbl) => {
+        ch.on("postgres_changes", { event: "*", schema: "public", table: tbl }, () => {
+          scheduleRealtimeRefresh(tbl);
+        });
+      });
+      ch.subscribe((status) => {
+        state.realtimeConnected = status === "SUBSCRIBED";
+        if (state.page === "home" || state.page === "monitor") render();
+      });
+      state.realtimeChannel = ch;
+    } catch (_) {}
+  }
+
+  function stopRealtimeSync() {
+    if (state.realtimeTimer) { clearTimeout(state.realtimeTimer); state.realtimeTimer = null; }
+    if (state.realtimeChannel && state.sb) {
+      try { state.sb.removeChannel(state.realtimeChannel); } catch (_) {}
+    }
+    state.realtimeChannel = null;
+    state.realtimeConnected = false;
+  }
+
+  function scheduleRealtimeRefresh(table) {
+    if (state.realtimeTimer) clearTimeout(state.realtimeTimer);
+    state.realtimeTimer = setTimeout(async () => {
+      await Promise.allSettled([loadSummary(), loadRooms()]);
+      if (state.page === "activity" && (table === "pengajuan" || table === "aset")) await loadIssues();
+      if (state.page === "catalog" && (table === "aset" || table === "media_aset")) await loadCatalogAssets();
+      if (state.page === "media" && (table === "aset" || table === "media_aset")) await loadMissingPhotoAssets();
+      render();
+    }, 1200);
   }
 
   async function loadUsersList() {
@@ -1229,61 +1329,160 @@
   function viewCatalog() {
     const cat = state.catalogSummary;
     const total = cat ? Number(cat.total_aset || 0) : 0;
-    const list = cat && Array.isArray(cat.kategori) ? cat.kategori : [];
+    const cats = cat && Array.isArray(cat.kategori) ? cat.kategori : [];
+    const items = state.catalogAssets || [];
+
+    const catChips =
+      '<div class="chip-row">' +
+        '<button type="button" class="chip-btn' + (!state.catalogCategory ? " active" : "") + '" data-action="cat-filter" data-cat="">Semua (' + total.toLocaleString("id-ID") + ')</button>' +
+        cats.slice(0, 8).map((k) =>
+          '<button type="button" class="chip-btn' + (state.catalogCategory === k.kategori ? " active" : "") + '" data-action="cat-filter" data-cat="' + esc(k.kategori) + '">' + esc(k.kategori) + ' (' + Number(k.total) + ')</button>'
+        ).join("") +
+      '</div>';
+
+    const filters =
+      '<div class="toolbar" style="margin-bottom:10px">' +
+        '<input id="catalogSearchInput" class="control" type="search" placeholder="Cari nama, kode inventaris, atau merek..." value="' + esc(state.catalogQuery) + '">' +
+        '<select id="catalogRoomSelect" class="control" style="max-width:210px">' +
+          '<option value="">Semua Ruangan</option>' +
+          state.rooms.map((r) => '<option value="' + esc(r.kode) + '"' + (state.catalogRoom === r.kode ? " selected" : "") + '>' + esc(r.nama) + '</option>').join("") +
+        '</select>' +
+        '<select id="catalogCondSelect" class="control" style="max-width:150px">' +
+          '<option value="">Semua Kondisi</option>' +
+          '<option value="Baik"' + (state.catalogCondition === "Baik" ? " selected" : "") + '>Baik</option>' +
+          '<option value="Rusak Ringan"' + (state.catalogCondition === "Rusak Ringan" ? " selected" : "") + '>Rusak Ringan</option>' +
+          '<option value="Rusak Berat"' + (state.catalogCondition === "Rusak Berat" ? " selected" : "") + '>Rusak Berat</option>' +
+        '</select>' +
+        '<select id="catalogPhotoSelect" class="control" style="max-width:155px">' +
+          '<option value="">Semua Foto</option>' +
+          '<option value="ada"' + (state.catalogPhotoFilter === "ada" ? " selected" : "") + '>Sudah Berfoto</option>' +
+          '<option value="belum"' + (state.catalogPhotoFilter === "belum" ? " selected" : "") + '>Belum Berfoto</option>' +
+        '</select>' +
+      '</div>';
+
+    const grid = items.length
+      ? '<div class="catalog-grid">' + items.map((a) => {
+          const thumbUrl = a.foto_utama_path ? state.catalogThumbs[a.foto_utama_path] : "";
+          const condCls = a.kondisi === "Baik" ? "badge-ok" : a.kondisi === "Rusak Ringan" ? "badge-warn" : "badge-danger";
+          const opCls = a.status_opname === "Terverifikasi" ? "badge-ok" : "badge-info";
+          return (
+            '<div class="catalog-card" data-action="open-media-asset" data-code="' + esc(a.kode_inventaris) + '">' +
+              '<div class="catalog-thumb">' +
+                (thumbUrl
+                  ? '<img src="' + esc(thumbUrl) + '" alt="' + esc(a.nama_aset) + '" loading="lazy">'
+                  : '<div class="catalog-thumb-empty">' + icon("photo") + '<span>Belum ada foto</span></div>') +
+              '</div>' +
+              '<div class="catalog-body">' +
+                '<div class="row-actions" style="justify-content:space-between">' +
+                  '<span class="badge ' + condCls + '">' + esc(a.kondisi || "-") + '</span>' +
+                  '<span class="badge ' + opCls + '">' + esc(a.status_opname || "-") + '</span>' +
+                '</div>' +
+                '<h3 class="catalog-title">' + esc(a.nama_aset) + '</h3>' +
+                '<div class="catalog-code">' + esc(a.kode_inventaris) + '</div>' +
+                '<div class="catalog-meta">' +
+                  '<span>' + esc(a.nama_ruangan || a.kode_ruangan) + '</span>' +
+                  '<span>' + esc(a.tahun_perolehan || "-") + '</span>' +
+                '</div>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join("") + '</div>'
+      : '<div class="card empty-state"><p>Tidak ada aset yang cocok dengan filter katalog.</p></div>';
 
     return (
       '<div class="section-head">' +
-        '<div><h2>Katalog Inventaris</h2><p>' + total.toLocaleString("id-ID") + ' aset aktif dalam ' + list.length + ' kategori</p></div>' +
-        '<button type="button" class="btn btn-primary btn-sm" data-action="export-csv">Ekspor CSV</button>' +
+        '<div><h2>Katalog Visual Aset</h2><p>Klik kartu aset untuk lihat atau unggah 1–3 foto</p></div>' +
+        '<button type="button" class="btn btn-primary btn-sm" data-action="export-table" data-table="aset">Ekspor CSV</button>' +
       '</div>' +
-      (list.length
-        ? '<div class="grid g2">' + list.map((k) => {
-            const brands = Array.isArray(k.merek_list) ? k.merek_list.slice(0, 6) : [];
-            return (
-              '<div class="card">' +
-                '<div class="row-actions" style="justify-content:space-between">' +
-                  '<h3 style="margin:0;font-size:14.5px">' + esc(k.kategori) + '</h3>' +
-                  '<span class="badge badge-info">' + Number(k.total).toLocaleString("id-ID") + ' unit</span>' +
-                '</div>' +
-                '<div style="margin:10px 0 12px;display:grid;gap:6px">' +
-                  brands.map((b) =>
-                    '<div style="display:flex;justify-content:space-between;padding:7px 10px;border-radius:8px;background:var(--surface-subtle);font-size:12px">' +
-                      '<span>' + esc(b.merek) + '</span><strong>' + Number(b.jumlah) + '</strong>' +
-                    '</div>'
-                  ).join("") +
-                '</div>' +
-                '<button type="button" class="btn btn-outline btn-sm btn-block" data-action="open-category-assets" data-cat="' + esc(k.kategori) + '">Lihat Aset Kategori Ini</button>' +
-              '</div>'
-            );
-          }).join("") + '</div>'
-        : '<div class="card empty-state"><p>Memuat rekap 1.838 aset...</p></div>')
+      catChips + filters + grid +
+      (items.length >= state.catalogLimit
+        ? '<div style="margin-top:14px;text-align:center"><button type="button" class="btn btn-outline" data-action="more-catalog">Muat Lebih Banyak (+24)</button></div>'
+        : '')
     );
   }
 
   function viewMonitor() {
     const q = state.monitorQuery.toLowerCase();
-    const sorted = state.rooms
-      .filter((r) => !q || (r.kode + " " + r.nama).toLowerCase().includes(q))
+    const sf = state.monitorStatusFilter;
+    const allRooms = state.rooms || [];
+    const totalDone = allRooms.reduce((s, r) => s + Number(r.terverifikasi || 0), 0);
+    const totalAssets = allRooms.reduce((s, r) => s + Number(r.total_aset || 0), 0);
+    const countDone = allRooms.filter((r) => Number(r.persentase || 0) >= 100).length;
+    const countRun = allRooms.filter((r) => { const p = Number(r.persentase || 0); return p > 0 && p < 100; }).length;
+    const countWait = allRooms.filter((r) => Number(r.persentase || 0) <= 0).length;
+
+    const zones = {};
+    allRooms.forEach((r) => {
+      const z = String(r.kode || "00").slice(0, 2);
+      if (!zones[z]) zones[z] = { zone: z, total: 0, done: 0, rooms: 0 };
+      zones[z].total += Number(r.total_aset || 0);
+      zones[z].done += Number(r.terverifikasi || 0);
+      zones[z].rooms += 1;
+    });
+    const zoneList = Object.values(zones).sort((a, b) => a.zone.localeCompare(b.zone)).slice(0, 8);
+
+    const sorted = allRooms
+      .filter((r) => {
+        if (q && !(r.kode + " " + r.nama).toLowerCase().includes(q)) return false;
+        const p = Number(r.persentase || 0);
+        if (sf === "done") return p >= 100;
+        if (sf === "run") return p > 0 && p < 100;
+        if (sf === "wait") return p <= 0;
+        return true;
+      })
       .slice()
       .sort((a, b) => Number(b.persentase) - Number(a.persentase));
     const visible = sorted.slice(0, state.monitorLimit);
 
     return (
-      '<div class="toolbar" style="margin-bottom:12px">' +
+      '<div class="grid g4" style="margin-bottom:14px">' +
+        '<div class="card kpi-box"><span>Selesai 100%</span><strong>' + countDone + '</strong></div>' +
+        '<div class="card kpi-box"><span>Sedang Berjalan</span><strong>' + countRun + '</strong></div>' +
+        '<div class="card kpi-box"><span>Belum Mulai</span><strong>' + countWait + '</strong></div>' +
+        '<div class="card kpi-box"><span>Aset Terverifikasi</span><strong>' + totalDone.toLocaleString("id-ID") + ' / ' + totalAssets.toLocaleString("id-ID") + '</strong></div>' +
+      '</div>' +
+      (zoneList.length
+        ? '<div class="card" style="margin-bottom:14px">' +
+            '<div class="row-actions" style="justify-content:space-between;margin-bottom:10px"><h3 style="margin:0;font-size:14.5px">Progres per Zona / Lantai</h3>' + (state.realtimeConnected ? '<span class="live-dot">Live</span>' : '') + '</div>' +
+            '<div class="grid g2">' +
+              zoneList.map((z) => {
+                const zp = z.total ? Math.round((z.done / z.total) * 100) : 0;
+                return (
+                  '<div style="padding:8px 10px;border-radius:10px;background:var(--surface-subtle)">' +
+                    '<div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px"><strong>Zona ' + esc(z.zone) + ' (' + z.rooms + ' ruang)</strong><span>' + z.done + '/' + z.total + ' (' + zp + '%)</span></div>' +
+                    '<div class="progress-bar' + (zp >= 100 ? " ok" : "") + '"><span style="width:' + Math.min(zp, 100) + '%"></span></div>' +
+                  '</div>'
+                );
+              }).join("") +
+            '</div>' +
+          '</div>'
+        : '') +
+      '<div class="toolbar" style="margin-bottom:10px">' +
         '<input id="monitorSearchInput" class="control" type="search" placeholder="Cari ruangan di monitoring..." value="' + esc(state.monitorQuery) + '">' +
         '<button type="button" class="btn btn-outline btn-sm" data-action="refresh">Segarkan</button>' +
       '</div>' +
-      '<div class="section-head"><div><h2>Progres Ruangan</h2><p>Menampilkan ' + visible.length + ' dari ' + sorted.length + ' ruangan</p></div></div>' +
+      '<div class="chip-row">' +
+        '<button type="button" class="chip-btn' + (!sf ? " active" : "") + '" data-action="mon-filter" data-status="">Semua (' + allRooms.length + ')</button>' +
+        '<button type="button" class="chip-btn' + (sf === "done" ? " active" : "") + '" data-action="mon-filter" data-status="done">Selesai (' + countDone + ')</button>' +
+        '<button type="button" class="chip-btn' + (sf === "run" ? " active" : "") + '" data-action="mon-filter" data-status="run">Berjalan (' + countRun + ')</button>' +
+        '<button type="button" class="chip-btn' + (sf === "wait" ? " active" : "") + '" data-action="mon-filter" data-status="wait">Belum (' + countWait + ')</button>' +
+      '</div>' +
       '<div class="grid g3">' +
         (visible.length
           ? visible.map((r) => {
               const pct = Number(r.persentase || 0);
               return (
                 '<div class="card">' +
-                  '<span class="badge ' + (pct >= 100 ? "badge-ok" : pct > 0 ? "badge-warn" : "") + '">' + pct + '%</span>' +
+                  '<div class="row-actions" style="justify-content:space-between">' +
+                    '<span class="badge ' + (pct >= 100 ? "badge-ok" : pct > 0 ? "badge-warn" : "") + '">' + pct + '%</span>' +
+                    '<span style="font-size:11px;color:var(--ink-muted)">' + esc(r.kode) + '</span>' +
+                  '</div>' +
                   '<h3 style="margin:8px 0 4px;font-size:14px">' + esc(r.nama) + '</h3>' +
-                  '<p style="margin:0 0 10px;font-size:12px;color:var(--ink-muted)">' + esc(r.kode) + ' · ' + Number(r.terverifikasi) + ' / ' + Number(r.total_aset) + ' aset</p>' +
-                  '<div class="progress-bar' + (pct >= 100 ? " ok" : "") + '"><span style="width:' + Math.min(pct, 100) + '%"></span></div>' +
+                  '<p style="margin:0 0 10px;font-size:12px;color:var(--ink-muted)">' + Number(r.terverifikasi) + ' / ' + Number(r.total_aset) + ' aset</p>' +
+                  '<div class="progress-bar' + (pct >= 100 ? " ok" : "") + '" style="margin-bottom:10px"><span style="width:' + Math.min(pct, 100) + '%"></span></div>' +
+                  '<div class="row-actions">' +
+                    '<button type="button" class="btn btn-soft btn-sm" data-action="open-dbr-room" data-code="' + esc(r.kode) + '">DBR</button>' +
+                  '</div>' +
                 '</div>'
               );
             }).join("")
@@ -1402,13 +1601,24 @@
         '</div>' +
         '<div class="card">' +
           '<h3 style="margin:0 0 4px;font-size:15px">Kontrol Super Admin</h3>' +
-          '<p style="margin:0 0 12px;font-size:12px;color:var(--ink-muted)">Kelola akun pegawai, penandatangan DBR, ekspor CSV, dan uji koneksi.</p>' +
+          '<p style="margin:0 0 12px;font-size:12px;color:var(--ink-muted)">Kelola akun pegawai, penandatangan DBR, dan uji koneksi.</p>' +
           '<div class="row-actions">' +
             '<button type="button" class="btn btn-outline btn-sm" data-action="route" data-page="users">Kelola Pengguna</button>' +
             '<button type="button" class="btn btn-outline btn-sm" data-action="open-admin-dbr-signers">Penandatangan DBR</button>' +
-            '<button type="button" class="btn btn-outline btn-sm" data-action="export-csv">Backup CSV</button>' +
             '<button type="button" class="btn btn-soft btn-sm" data-action="run-diagnostic">Uji Sistem</button>' +
           '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="card" style="margin-bottom:14px">' +
+        '<h3 style="margin:0 0 4px;font-size:15px">Pusat Ekspor Data (CSV Siap Excel)</h3>' +
+        '<p style="margin:0 0 12px;font-size:12px;color:var(--ink-muted)">Unduh seluruh data operasional dengan proteksi anti-formula injection.</p>' +
+        '<div class="row-actions">' +
+          '<button type="button" class="btn btn-primary btn-sm" data-action="export-table" data-table="aset">Master Aset</button>' +
+          '<button type="button" class="btn btn-outline btn-sm" data-action="export-table" data-table="log_scan">Riwayat Scan</button>' +
+          '<button type="button" class="btn btn-outline btn-sm" data-action="export-table" data-table="pengajuan">Pengajuan</button>' +
+          '<button type="button" class="btn btn-outline btn-sm" data-action="export-table" data-table="ruangan">Ruangan</button>' +
+          '<button type="button" class="btn btn-outline btn-sm" data-action="export-table" data-table="pengguna">Pengguna</button>' +
+          '<button type="button" class="btn btn-outline btn-sm" data-action="export-table" data-table="log_audit">Log Audit</button>' +
         '</div>' +
       '</div>' +
       '<div class="section-head"><div><h2>Log Audit Aktivitas</h2></div></div>' +
@@ -2409,6 +2619,83 @@
     window.print();
   }
 
+  async function exportTableCsv(tableKind) {
+    if (tableKind === "aset") return exportAssetsCsv();
+    const specs = {
+      log_scan: {
+        title: "Riwayat Scan SIMETRI",
+        cols: "waktu_scan, kode_inventaris, kode_ruangan_ditemukan, status_hasil, kondisi_dilaporkan, sumber_scan, petugas_nama, catatan",
+        order: "waktu_scan",
+        headers: ["Waktu Scan", "Kode Inventaris", "Kode Ruangan", "Status Hasil", "Kondisi", "Sumber", "Petugas", "Catatan"],
+        map: (r) => [r.waktu_scan, r.kode_inventaris, r.kode_ruangan_ditemukan, r.status_hasil, r.kondisi_dilaporkan, r.sumber_scan, r.petugas_nama, r.catatan]
+      },
+      pengajuan: {
+        title: "Pengajuan SIMETRI",
+        cols: "waktu_diajukan, jenis, kode_inventaris, nama_aset, kode_ruangan_asal, kode_ruangan_tujuan, status, pemohon_nama, catatan_pemohon, validator_nama, catatan_validator",
+        order: "waktu_diajukan",
+        headers: ["Waktu", "Jenis", "Kode Aset", "Nama Aset", "Ruang Asal", "Ruang Tujuan", "Status", "Pemohon", "Catatan Pemohon", "Validator", "Catatan Validator"],
+        map: (r) => [r.waktu_diajukan, r.jenis, r.kode_inventaris, r.nama_aset, r.kode_ruangan_asal, r.kode_ruangan_tujuan, r.status, r.pemohon_nama, r.catatan_pemohon, r.validator_nama, r.catatan_validator]
+      },
+      ruangan: {
+        title: "Daftar Ruangan SIMETRI",
+        cols: "kode, nama, penanggung_jawab, jabatan_pj, status_opname",
+        order: "kode",
+        headers: ["Kode Ruangan", "Nama Ruangan", "Penanggung Jawab", "Jabatan PJ", "Status"],
+        map: (r) => [r.kode, r.nama, r.penanggung_jawab, r.jabatan_pj, r.status_opname]
+      },
+      pengguna: {
+        title: "Daftar Pengguna SIMETRI",
+        cols: "nama, email, nip, jabatan, unit_kerja, nomor_hp, peran, status, dibuat_pada",
+        order: "dibuat_pada",
+        headers: ["Nama", "Email", "NIP", "Jabatan", "Unit Kerja", "Nomor HP", "Peran", "Status", "Dibuat Pada"],
+        map: (r) => [r.nama, r.email, r.nip, r.jabatan, r.unit_kerja, r.nomor_hp, r.peran, r.status, r.dibuat_pada]
+      },
+      log_audit: {
+        title: "Log Audit SIMETRI",
+        cols: "dibuat_pada, aktor_email, aksi, entitas, target_id, ringkasan",
+        order: "dibuat_pada",
+        headers: ["Waktu", "Aktor", "Aksi", "Entitas", "Target", "Ringkasan"],
+        map: (r) => [r.dibuat_pada, r.aktor_email, r.aksi, r.entitas, r.target_id, r.ringkasan]
+      }
+    };
+    const spec = specs[tableKind];
+    if (!spec) return;
+
+    setLoading(true, "Menyiapkan CSV", "");
+    try {
+      const allRows = [];
+      let from = 0;
+      const step = 1000;
+      while (true) {
+        const { data, error } = await state.sb
+          .from(tableKind)
+          .select(spec.cols)
+          .order(spec.order, { ascending: false })
+          .range(from, from + step - 1);
+        if (error) throw error;
+        if (!data || !data.length) break;
+        allRows.push(...data);
+        if (data.length < step) break;
+        from += step;
+      }
+
+      const lines = [spec.headers.map(csvCell).join(",")];
+      allRows.forEach((r) => lines.push(spec.map(r).map(csvCell).join(",")));
+      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = spec.title + " " + new Date().toISOString().slice(0, 10) + ".csv";
+      a.click();
+      URL.revokeObjectURL(url);
+      toast("Ekspor selesai", allRows.length + " baris diunduh.", "ok");
+    } catch (err) {
+      toast("Gagal ekspor", err.message, "danger");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function exportAssetsCsv() {
     setLoading(true, "Menyiapkan CSV", "");
     try {
@@ -2498,12 +2785,16 @@
       if (id === "roomSearchInput") { state.roomQuery = val; state.roomsLimit = 15; render(); refocus(id, val); }
       else if (id === "dbrSearchInput") { state.dbrQuery = val; state.dbrLimit = 15; render(); refocus(id, val); }
       else if (id === "monitorSearchInput") { state.monitorQuery = val; state.monitorLimit = 15; render(); refocus(id, val); }
+      else if (id === "catalogSearchInput") { state.catalogQuery = val; state.catalogLimit = 24; scheduleCatalogAssetsLoad(); }
       else if (id === "userSearchInput") { state.userQuery = val; render(); refocus(id, val); }
       else if (id === "auditSearchInput") { state.auditQuery = val; render(); refocus(id, val); }
     });
 
     document.addEventListener("change", (e) => {
       if (e.target.id === "roomStatusSelect") { state.roomStatusFilter = e.target.value; state.roomsLimit = 15; render(); }
+      else if (e.target.id === "catalogRoomSelect") { state.catalogRoom = e.target.value; state.catalogLimit = 24; loadCatalogAssets(); }
+      else if (e.target.id === "catalogCondSelect") { state.catalogCondition = e.target.value; state.catalogLimit = 24; loadCatalogAssets(); }
+      else if (e.target.id === "catalogPhotoSelect") { state.catalogPhotoFilter = e.target.value; state.catalogLimit = 24; loadCatalogAssets(); }
     });
 
     document.addEventListener("click", async (e) => {
@@ -2592,6 +2883,10 @@
       if (action === "toggle-dbr-zoom") { state.dbrFullZoom = !state.dbrFullZoom; render(); return; }
       if (action === "print-dbr") return printDbrDocument(target.getAttribute("data-code"));
       if (action === "export-csv") return exportAssetsCsv();
+      if (action === "export-table") return exportTableCsv(target.getAttribute("data-table"));
+      if (action === "cat-filter") { state.catalogCategory = target.getAttribute("data-cat") || ""; state.catalogLimit = 24; return loadCatalogAssets(); }
+      if (action === "more-catalog") { state.catalogLimit += 24; return loadCatalogAssets(); }
+      if (action === "mon-filter") { state.monitorStatusFilter = target.getAttribute("data-status") || ""; state.monitorLimit = 15; return render(); }
       if (action === "open-edit-user") return openEditUserModal(target.getAttribute("data-id"));
       if (action === "open-new-period") return openNewPeriodModal();
       if (action === "run-diagnostic") {
