@@ -97,6 +97,7 @@
     dbrActiveRoom: "",
     dbrAssets: [],
     dbrFullZoom: false,
+    dbrSigners: null,
     roomQuery: "",
     roomStatusFilter: "",
     dbrQuery: "",
@@ -344,12 +345,13 @@
   async function handleRegisterSubmit(e) {
     e.preventDefault();
     if (!state.sb && !initSupabaseClient()) return;
+    const email = $("regEmail").value.trim();
     const password = $("regPass").value;
     if (password.length < 8) return toast("Sandi terlalu pendek", "Minimal 8 karakter.", "warn");
-    setLoading(true, "Mendaftarkan akun", "Menyimpan data.");
+    setLoading(true, "Mendaftarkan akun", "Mengirim kode OTP verifikasi.");
     try {
-      const { error } = await state.sb.auth.signUp({
-        email: $("regEmail").value.trim(),
+      const { data, error } = await state.sb.auth.signUp({
+        email,
         password,
         options: {
           data: {
@@ -361,8 +363,13 @@
         }
       });
       if (error) throw error;
-      closeModal();
-      toast("Pendaftaran dikirim", "Tunggu aktivasi Super Admin.", "ok");
+      if (data && data.user && !data.session) {
+        openRegisterOtpModal(email);
+        toast("Kode OTP dikirim", "Periksa email untuk kode verifikasi 6 digit.", "ok");
+      } else {
+        closeModal();
+        toast("Pendaftaran dikirim", "Tunggu aktivasi Super Admin.", "ok");
+      }
     } catch (err) {
       toast("Pendaftaran gagal", err.message, "danger");
     } finally {
@@ -370,14 +377,46 @@
     }
   }
 
+  function openRegisterOtpModal(email) {
+    openModal(
+      "Verifikasi OTP Pendaftaran",
+      "Masukkan kode OTP 6 digit yang dikirim ke " + email,
+      '<form id="registerOtpForm" data-email="' + esc(email) + '">' +
+        '<div class="field"><label for="regOtpCode">Kode OTP (6 Digit)</label><input id="regOtpCode" class="control" inputmode="numeric" maxlength="8" placeholder="123456" required></div>' +
+        '<div class="modal-foot">' +
+          '<button type="button" class="btn btn-soft" data-action="resend-signup-otp" data-email="' + esc(email) + '">Kirim Ulang</button>' +
+          '<button type="submit" class="btn btn-primary">Verifikasi OTP</button>' +
+        '</div>' +
+      '</form>'
+    );
+  }
+
+  async function handleRegisterOtpSubmit(e) {
+    e.preventDefault();
+    const email = e.target.getAttribute("data-email");
+    const token = $("regOtpCode").value.trim();
+    setLoading(true, "Memverifikasi OTP", "");
+    try {
+      const { error } = await state.sb.auth.verifyOtp({ email, token, type: "signup" });
+      if (error) throw error;
+      await state.sb.auth.signOut({ scope: "local" }).catch(() => {});
+      closeModal();
+      toast("Email terverifikasi", "Akun menunggu aktivasi Super Admin.", "ok");
+    } catch (err) {
+      toast("OTP tidak valid", err.message, "danger");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   function openForgotModal() {
     openModal(
-      "Lupa Kata Sandi",
-      "Tautan reset akan dikirim ke email terdaftar.",
+      "Lupa Kata Sandi (OTP)",
+      "Kode OTP 6 digit akan dikirim ke email Anda.",
       '<form id="forgotForm">' +
         '<div class="field"><label for="forgotEmail">Email Instansi</label><input id="forgotEmail" class="control" type="email" required placeholder="nama@ojk.go.id"></div>' +
         '<div class="modal-foot"><button type="button" class="btn btn-soft" data-action="close-modal">Batal</button>' +
-        '<button type="submit" class="btn btn-primary">Kirim Tautan</button></div>' +
+        '<button type="submit" class="btn btn-primary">Kirim Kode OTP</button></div>' +
       '</form>'
     );
   }
@@ -385,16 +424,53 @@
   async function handleForgotSubmit(e) {
     e.preventDefault();
     if (!state.sb && !initSupabaseClient()) return;
-    setLoading(true, "Mengirim tautan", "Memproses permintaan.");
+    const email = $("forgotEmail").value.trim();
+    setLoading(true, "Mengirim OTP", "");
     try {
-      const { error } = await state.sb.auth.resetPasswordForEmail($("forgotEmail").value.trim(), {
-        redirectTo: window.location.origin + window.location.pathname
+      const { error } = await state.sb.auth.signInWithOtp({
+        email,
+        options: { shouldCreateUser: false }
       });
       if (error) throw error;
-      closeModal();
-      toast("Tautan dikirim", "Periksa kotak masuk atau folder spam.", "ok");
+      openResetOtpModal(email);
+      toast("Kode OTP dikirim", "Cek kotak masuk atau folder spam.", "ok");
     } catch (err) {
       toast("Gagal", err.message, "danger");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function openResetOtpModal(email) {
+    openModal(
+      "Reset Sandi dengan OTP",
+      "Email: " + email,
+      '<form id="resetOtpForm" data-email="' + esc(email) + '">' +
+        '<div class="field"><label for="rstOtpCode">Kode OTP (6 Digit)</label><input id="rstOtpCode" class="control" inputmode="numeric" maxlength="8" placeholder="123456" required></div>' +
+        '<div class="field"><label for="rstNewPass">Kata Sandi Baru (min. 8)</label><input id="rstNewPass" class="control" type="password" minlength="8" required></div>' +
+        '<div class="modal-foot"><button type="button" class="btn btn-soft" data-action="close-modal">Batal</button>' +
+        '<button type="submit" class="btn btn-primary">Simpan Sandi Baru</button></div>' +
+      '</form>'
+    );
+  }
+
+  async function handleResetOtpSubmit(e) {
+    e.preventDefault();
+    const email = e.target.getAttribute("data-email");
+    const token = $("rstOtpCode").value.trim();
+    const newPass = $("rstNewPass").value;
+    if (newPass.length < 8) return toast("Sandi minimal 8 karakter", "", "warn");
+    setLoading(true, "Memverifikasi OTP & sandi", "");
+    try {
+      const { error: otpErr } = await state.sb.auth.verifyOtp({ email, token, type: "email" });
+      if (otpErr) throw otpErr;
+      const { error: updErr } = await state.sb.auth.updateUser({ password: newPass });
+      if (updErr) throw updErr;
+      await state.sb.auth.signOut({ scope: "local" }).catch(() => {});
+      closeModal();
+      toast("Sandi berhasil diubah", "Silakan masuk dengan sandi baru.", "ok");
+    } catch (err) {
+      toast("Reset gagal", err.message, "danger");
     } finally {
       setLoading(false);
     }
@@ -432,11 +508,26 @@
 
   async function handleLogout() {
     stopScanner();
-    if (state.sb) await state.sb.auth.signOut().catch(() => {});
+    if (state.sb) {
+      try { await state.sb.auth.signOut({ scope: "local" }); } catch (_) {}
+    }
     state.session = null;
     state.user = null;
     state.activeSession = null;
     showLoginScreen();
+  }
+
+  async function notifyAdminSupervisor(judul, pesan) {
+    if (!state.sb || !state.user) return;
+    try {
+      await state.sb.from("notifikasi_sistem").insert({
+        judul,
+        pesan,
+        target_peran: "supervisor",
+        pengirim_id: state.user.id,
+        pengirim_nama: state.user.nama
+      });
+    } catch (_) {}
   }
 
   // --------------------------------------------------------------------------
@@ -968,6 +1059,7 @@
           '<div><h2>Preview DBR: ' + esc(room.nama) + '</h2><p>' + assets.length + ' aset · ' + pct + '% terverifikasi</p></div>' +
           '<div class="row-actions">' +
             '<button type="button" class="btn btn-outline btn-sm" data-action="close-dbr-preview">Kembali</button>' +
+            '<button type="button" class="btn btn-outline btn-sm" data-action="edit-dbr-signers">Edit Penandatangan</button>' +
             '<button type="button" class="btn btn-soft btn-sm" data-action="toggle-dbr-zoom">' + (state.dbrFullZoom ? "Pas Layar" : "Ukuran 100%") + '</button>' +
             '<button type="button" class="btn btn-primary btn-sm" data-action="print-dbr" data-code="' + esc(room.kode) + '">Cetak PDF A4</button>' +
           '</div>' +
@@ -1050,18 +1142,24 @@
 
   function buildDbrPaperHtml(room, assets, nomorDbr, pct) {
     const qrText = encodeURIComponent("SIMETRI-OJK-DIY|" + nomorDbr + "|" + room.kode + "|" + pct + "%");
+    const sig = state.dbrSigners || {
+      petugas: state.user.nama,
+      petugasJabatan: state.user.jabatan || "Petugas Verifikasi",
+      pj: room.penanggung_jawab || "...........................",
+      pjJabatan: room.jabatan_pj || "Penanggung Jawab Ruangan",
+      mengetahui: room.mengetahui_nama || "...........................",
+      mengetahuiJabatan: room.mengetahui_jabatan || "Supervisor Pengelolaan Aset"
+    };
     return (
       '<article class="dbr-paper">' +
-        '<h2>DAFTAR BARANG RUANGAN (DBR)</h2>' +
-        '<h3>KANTOR OJK DAERAH ISTIMEWA YOGYAKARTA</h3>' +
-        '<div class="dbr-meta">' +
-          '<div>' +
-            '<strong>Nomor DBR:</strong> ' + esc(nomorDbr) + '<br>' +
-            '<strong>Ruangan:</strong> ' + esc(room.nama) + ' (' + esc(room.kode) + ')<br>' +
-            '<strong>Tanggal Cetak:</strong> ' + esc(localDateWib(new Date())) +
+        '<div class="dbr-header-row">' +
+          '<div class="dbr-header-brand">' +
+            '<img src="https://ik.imagekit.io/logojkdiy/SIMETRI%20(2).png" alt="Logo" width="44" height="44">' +
+            '<div><strong style="font-size:15px;color:#7d1022">DAFTAR BARANG RUANGAN (DBR)</strong><div style="font-size:11px;color:#334155">Kantor OJK Daerah Istimewa Yogyakarta</div></div>' +
           '</div>' +
-          '<div style="text-align:right">' +
-            '<img src="https://api.qrserver.com/v1/create-qr-code/?size=72x72&data=' + qrText + '" alt="QR DBR" width="72" height="72">' +
+          '<div style="text-align:right;font-size:11px">' +
+            '<strong>' + esc(nomorDbr) + '</strong><br>' +
+            '<span>' + esc(room.nama) + ' (' + esc(room.kode) + ')</span>' +
           '</div>' +
         '</div>' +
         '<table class="dbr-table">' +
@@ -1083,9 +1181,16 @@
               : '<tr><td colspan="7" style="text-align:center">Tidak ada aset aktif.</td></tr>') +
           '</tbody>' +
         '</table>' +
-        '<div class="dbr-meta" style="margin-top:28px">' +
-          '<div>Petugas Verifikasi,<br><br><br><strong>' + esc(state.user.nama) + '</strong></div>' +
-          '<div style="text-align:right">Penanggung Jawab Ruangan,<br><br><br><strong>' + esc(room.penanggung_jawab || "...........................") + '</strong></div>' +
+        '<div class="dbr-footer">' +
+          '<div class="dbr-sign-grid">' +
+            '<div class="dbr-sign-box"><div>Petugas Verifikasi</div><div class="dbr-sign-space"></div><strong>' + esc(sig.petugas) + '</strong><div style="font-size:10px;color:#475569">' + esc(sig.petugasJabatan) + '</div></div>' +
+            '<div class="dbr-sign-box"><div>Penanggung Jawab</div><div class="dbr-sign-space"></div><strong>' + esc(sig.pj) + '</strong><div style="font-size:10px;color:#475569">' + esc(sig.pjJabatan) + '</div></div>' +
+            '<div class="dbr-sign-box"><div>Mengetahui</div><div class="dbr-sign-space"></div><strong>' + esc(sig.mengetahui) + '</strong><div style="font-size:10px;color:#475569">' + esc(sig.mengetahuiJabatan) + '</div></div>' +
+          '</div>' +
+          '<div class="dbr-qr-footer">' +
+            '<img src="https://api.qrserver.com/v1/create-qr-code/?size=68x68&data=' + qrText + '" alt="QR Verifikasi DBR" width="68" height="68">' +
+            '<div>Dicetak: ' + esc(localDateWib(new Date())) + '</div>' +
+          '</div>' +
         '</div>' +
       '</article>'
     );
@@ -1450,7 +1555,12 @@
       playFeedback(ok);
       const msg = data.status_validasi + (data.aset ? " - " + data.aset.nama_aset : " - Tidak terdaftar");
       state.recentScans.unshift({ code, message: msg, ok, time: new Date().toLocaleTimeString("id-ID") });
-      showFloatingScanCard(data, code);
+
+      if (data && data.found && data.already_scanned) {
+        await openDuplicateScanModal(data);
+      } else {
+        await showFloatingScanCard(data, code);
+      }
 
       const tasks = [loadSummary(), loadRooms()];
       if (roomCode) tasks.push(loadRoomAssets(roomCode));
@@ -1464,11 +1574,46 @@
     }
   }
 
-  function showFloatingScanCard(res, rawCode) {
+  async function getSignedPhotoUrls(paths) {
+    const list = Array.isArray(paths) ? paths.slice(0, 3) : [];
+    const urls = [];
+    for (const p of list) {
+      try {
+        const { data } = await state.sb.storage.from("media-aset").createSignedUrl(p, 3600);
+        if (data && data.signedUrl) urls.push(data.signedUrl);
+      } catch (_) {}
+    }
+    return urls;
+  }
+
+  async function openDuplicateScanModal(res) {
+    const a = res.aset || {};
+    const urls = await getSignedPhotoUrls(res.foto_paths);
+    const photoHtml = urls.length
+      ? '<div class="scan-photo-strip">' + urls.map((u) => '<img src="' + esc(u) + '" alt="Foto aset">').join("") + '</div>'
+      : '<div class="m-card" style="background:var(--warn-bg);border-color:#f3d79e;margin:10px 0"><p class="m-card-sub" style="color:var(--warn)">Aset ini belum memiliki foto. Anda dapat menambahkan 1–3 foto (opsional).</p></div>';
+
+    openModal(
+      "Aset Sudah Pernah Discan",
+      a.kode_inventaris + " · " + a.nama_ruangan,
+      '<span class="badge badge-ok" style="margin-bottom:8px">Sudah Terverifikasi Sebelumnya</span>' +
+      '<h3 style="margin:4px 0">' + esc(a.nama_aset) + '</h3>' +
+      '<p style="margin:0 0 8px;font-size:12px;color:var(--ink-muted)">Petugas: <strong>' + esc(res.prev_scan_user || "-") + '</strong> · Waktu: ' + esc(localDateWib(res.prev_scan_time)) + '</p>' +
+      photoHtml,
+      '<button type="button" class="btn btn-outline" data-action="open-media-asset" data-code="' + esc(a.kode_inventaris) + '">' + (urls.length ? "Kelola Foto" : "Tambah Foto (1–3)") + '</button>' +
+      '<button type="button" class="btn btn-warn" data-action="open-issue-form" data-code="' + esc(a.kode_inventaris) + '">Lapor Kendala</button>' +
+      '<button type="button" class="btn btn-primary" data-action="close-modal">Lanjut Scan</button>'
+    );
+  }
+
+  async function showFloatingScanCard(res, rawCode) {
     const root = $("floatingRoot");
     if (!root) return;
     const found = Boolean(res && res.found && res.aset);
     const badgeCls = !found ? "badge-danger" : res.status_validasi === "Sesuai" ? "badge-ok" : "badge-warn";
+    const urls = found ? await getSignedPhotoUrls(res.foto_paths) : [];
+    const noPhoto = found && urls.length === 0;
+
     root.innerHTML =
       '<div class="floating-card">' +
         '<div class="row-actions" style="justify-content:space-between;margin-bottom:8px">' +
@@ -1476,12 +1621,14 @@
           '<button type="button" class="close-btn" style="width:34px;height:34px" data-action="close-floating" aria-label="Tutup">&times;</button>' +
         '</div>' +
         '<h3 style="margin:0 0 4px;font-size:15px">' + esc(found ? res.aset.nama_aset : "Aset Tidak Terdaftar") + '</h3>' +
-        '<p style="margin:0 0 12px;font-size:12px;color:var(--ink-muted)">Kode: ' + esc(found ? res.aset.kode_inventaris : rawCode) + (found ? " · " + esc(res.aset.nama_ruangan) : "") + '</p>' +
+        '<p style="margin:0 0 10px;font-size:12px;color:var(--ink-muted)">Kode: ' + esc(found ? res.aset.kode_inventaris : rawCode) + (found ? " · " + esc(res.aset.nama_ruangan) : "") + '</p>' +
+        (urls.length ? '<div class="scan-photo-strip">' + urls.map((u) => '<img src="' + esc(u) + '" alt="Foto aset">').join("") + '</div>' : '') +
+        (noPhoto ? '<div class="m-card" style="background:var(--accent-soft);border-color:var(--accent-border);margin-bottom:10px;padding:10px"><p style="margin:0;font-size:12px;color:var(--accent)"><strong>Belum ada foto.</strong> Tambah 1–3 foto aset sekarang? (Opsional)</p></div>' : '') +
         '<div class="row-actions">' +
           (found
-            ? '<button type="button" class="btn btn-outline btn-sm" data-action="open-media-asset" data-code="' + esc(res.aset.kode_inventaris) + '">Foto</button>' +
+            ? '<button type="button" class="btn ' + (noPhoto ? "btn-primary" : "btn-outline") + ' btn-sm" data-action="open-media-asset" data-code="' + esc(res.aset.kode_inventaris) + '">' + (noPhoto ? "Tambah Foto (1–3)" : "Foto") + '</button>' +
               '<button type="button" class="btn btn-warn btn-sm" data-action="open-issue-form" data-code="' + esc(res.aset.kode_inventaris) + '">Kendala</button>' +
-              (state.scanMode === "bebas" ? '<button type="button" class="btn btn-primary btn-sm" data-action="start-scan-room" data-code="' + esc(res.aset.kode_ruangan) + '">Kunci Ruang Ini</button>' : '')
+              (state.scanMode === "bebas" ? '<button type="button" class="btn btn-soft btn-sm" data-action="start-scan-room" data-code="' + esc(res.aset.kode_ruangan) + '">Kunci Ruang</button>' : '')
             : '<button type="button" class="btn btn-primary btn-sm" data-action="open-new-asset" data-room="" data-code="' + esc(rawCode) + '">Daftar Aset Baru</button>') +
         '</div>' +
       '</div>';
@@ -1558,9 +1705,10 @@
       if (error) throw error;
 
       if (newStatus === "selesai") {
-        state.sb.functions.invoke("simetri-email-notify", {
-          body: { tipe: "selesai_ruangan", kode_ruangan: ses.kode_ruangan, nama_ruangan: ses.nama_ruangan, total_aset: assets.length, terverifikasi: done }
-        }).catch(() => {});
+        await notifyAdminSupervisor(
+          "Opname Ruangan Selesai: " + ses.nama_ruangan,
+          ses.nama_ruangan + " (" + ses.kode_ruangan + "): " + done + " dari " + assets.length + " aset terverifikasi."
+        );
         state.activeSession = null;
         state.scanMode = "bebas";
         stopScanner();
@@ -1883,9 +2031,10 @@
       });
       if (error) throw error;
 
-      state.sb.functions.invoke("simetri-email-notify", {
-        body: { tipe: "pengajuan_baru", jenis, kode_inventaris: kode, nama_aset: aset ? aset.nama_aset : kode, catatan }
-      }).catch(() => {});
+      await notifyAdminSupervisor(
+        "Pengajuan Baru: " + jenis,
+        (aset ? aset.nama_aset : kode) + " — " + catatan
+      );
 
       closeModal();
       toast("Pengajuan terkirim", "", "ok");
@@ -1934,9 +2083,10 @@
       });
       if (error) throw error;
 
-      state.sb.functions.invoke("simetri-email-notify", {
-        body: { tipe: "pengajuan_baru", jenis: "Aset Baru", kode_inventaris: kode || "-", nama_aset: nama, kode_ruangan: ruang, catatan: $("naDesc").value.trim() }
-      }).catch(() => {});
+      await notifyAdminSupervisor(
+        "Pendaftaran Aset Baru: " + nama,
+        "Ruangan " + ruang + (kode ? " (" + kode + ")" : "")
+      );
 
       closeModal();
       toast("Aset baru diajukan", "", "ok");
@@ -1989,15 +2139,15 @@
         : '<div class="empty-state"><p>Belum ada foto.</p></div>';
 
       openModal(
-        "Foto Aset",
-        kodeInv,
+        "Foto Aset (Maks. 3 Foto)",
+        kodeInv + " · Tersimpan: " + items.length + " foto",
         '<form id="uploadMediaForm" data-code="' + esc(kodeInv) + '" style="margin-bottom:14px;padding:12px;border:1px dashed var(--border-strong);border-radius:12px">' +
           '<div class="form-grid">' +
-            '<div class="field"><label for="mediaFileInput">Kamera / Galeri</label><input id="mediaFileInput" class="control" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" required></div>' +
+            '<div class="field"><label for="mediaFileInput">Pilih 1–3 Foto (Kompres Otomatis)</label><input id="mediaFileInput" class="control" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" multiple required></div>' +
             '<div class="field"><label for="mediaKategori">Kategori</label><select id="mediaKategori" class="control"><option>Foto Utama</option><option>Label Barcode</option><option>Kondisi Fisik</option><option>Kerusakan</option></select></div>' +
             '<div class="field span2"><label for="mediaKet">Keterangan</label><input id="mediaKet" class="control" placeholder="Tampak depan unit"></div>' +
           '</div>' +
-          '<button type="submit" class="btn btn-primary btn-sm">Unggah Foto</button>' +
+          '<button type="submit" class="btn btn-primary btn-sm">Kompres &amp; Unggah</button>' +
         '</form>' + gridHtml,
         '<button type="button" class="btn btn-soft" data-action="close-modal">Tutup</button>',
         true
@@ -2040,32 +2190,41 @@
   async function handleUploadMediaSubmit(e) {
     e.preventDefault();
     const kodeInv = e.target.getAttribute("data-code");
-    const file = $("mediaFileInput").files[0];
-    if (!file) return;
+    const files = Array.from($("mediaFileInput").files || []).slice(0, 3);
+    if (!files.length) return;
 
-    setLoading(true, "Mengunggah foto", "");
+    setLoading(true, "Mengompresi & mengunggah " + files.length + " foto", "");
     try {
-      const compressed = await compressImage(file, 1400, 0.78);
+      const { data: aset } = await state.sb.from("aset").select("id, foto_utama_path").eq("kode_inventaris", kodeInv).maybeSingle();
       const safeKode = kodeInv.replace(/[^a-zA-Z0-9-]/g, "");
-      const path = safeKode + "/" + Date.now() + "-" + makeUuid().slice(0, 6) + ".jpg";
+      const kategori = $("mediaKategori").value;
+      const ket = $("mediaKet").value.trim();
 
-      const { error: upErr } = await state.sb.storage.from("media-aset").upload(path, compressed.blob, { contentType: "image/jpeg", upsert: false });
-      if (upErr) throw upErr;
+      let totalKb = 0;
+      for (let i = 0; i < files.length; i++) {
+        const compressed = await compressImage(files[i], 1200, 0.75);
+        totalKb += compressed.sizeKb;
+        const path = safeKode + "/" + Date.now() + "-" + makeUuid().slice(0, 6) + ".jpg";
 
-      const { data: aset } = await state.sb.from("aset").select("id").eq("kode_inventaris", kodeInv).maybeSingle();
-      const { data: inserted, error: dbErr } = await state.sb.from("media_aset").insert({
-        aset_id: aset ? aset.id : null, kode_inventaris: kodeInv, storage_path: path,
-        kategori: $("mediaKategori").value, keterangan: $("mediaKet").value.trim(),
-        ukuran_kb: compressed.sizeKb, lebar: compressed.width, tinggi: compressed.height,
-        foto_utama: $("mediaKategori").value === "Foto Utama",
-        diunggah_oleh_id: state.user.id, diunggah_oleh_nama: state.user.nama
-      }).select().single();
-      if (dbErr) throw dbErr;
+        const { error: upErr } = await state.sb.storage.from("media-aset").upload(path, compressed.blob, { contentType: "image/jpeg", upsert: false });
+        if (upErr) throw upErr;
 
-      if ($("mediaKategori").value === "Foto Utama" && inserted) {
-        await state.sb.rpc("tetapkan_foto_utama", { p_media_id: inserted.id });
+        const isMain = (kategori === "Foto Utama" || (!aset?.foto_utama_path && i === 0));
+        const { data: inserted, error: dbErr } = await state.sb.from("media_aset").insert({
+          aset_id: aset ? aset.id : null, kode_inventaris: kodeInv, storage_path: path,
+          kategori, keterangan: ket,
+          ukuran_kb: compressed.sizeKb, lebar: compressed.width, tinggi: compressed.height,
+          foto_utama: isMain,
+          diunggah_oleh_id: state.user.id, diunggah_oleh_nama: state.user.nama
+        }).select().single();
+        if (dbErr) throw dbErr;
+
+        if (isMain && inserted) {
+          await state.sb.rpc("tetapkan_foto_utama", { p_media_id: inserted.id });
+        }
       }
-      toast("Foto tersimpan", compressed.sizeKb + " KB", "ok");
+
+      toast(files.length + " foto tersimpan", totalKb + " KB total", "ok");
       await loadSummary();
       await openMediaAssetModal(kodeInv);
     } catch (err) {
@@ -2078,8 +2237,17 @@
   async function openDbrRoom(kodeRuangan) {
     setLoading(true, "Menyusun DBR A4", "");
     try {
+      const room = state.rooms.find((r) => r.kode === kodeRuangan) || { kode: kodeRuangan, nama: kodeRuangan };
       state.dbrActiveRoom = kodeRuangan;
       state.dbrFullZoom = false;
+      state.dbrSigners = {
+        petugas: state.user.nama,
+        petugasJabatan: state.user.jabatan || "Petugas Verifikasi",
+        pj: room.penanggung_jawab && room.penanggung_jawab !== "-" ? room.penanggung_jawab : "...........................",
+        pjJabatan: room.jabatan_pj || "Penanggung Jawab Ruangan",
+        mengetahui: room.mengetahui_nama || "...........................",
+        mengetahuiJabatan: room.mengetahui_jabatan || "Supervisor Pengelolaan Aset"
+      };
       state.dbrAssets = await loadRoomAssets(kodeRuangan);
       if (state.page !== "dbr") route("dbr");
       else render();
@@ -2090,19 +2258,73 @@
     }
   }
 
+  function openEditDbrSignersModal() {
+    const sig = state.dbrSigners || {};
+    openModal(
+      "Edit Penandatangan DBR",
+      "Sesuaikan nama dan jabatan yang tampil di footer dokumen A4.",
+      '<form id="editDbrSignersForm">' +
+        '<div class="form-grid">' +
+          '<div class="field"><label for="sigPetugas">Petugas Verifikasi</label><input id="sigPetugas" class="control" value="' + esc(sig.petugas || "") + '" required></div>' +
+          '<div class="field"><label for="sigPetugasJab">Jabatan Petugas</label><input id="sigPetugasJab" class="control" value="' + esc(sig.petugasJabatan || "") + '"></div>' +
+          '<div class="field"><label for="sigPj">Penanggung Jawab</label><input id="sigPj" class="control" value="' + esc(sig.pj || "") + '" required></div>' +
+          '<div class="field"><label for="sigPjJab">Jabatan PJ</label><input id="sigPjJab" class="control" value="' + esc(sig.pjJabatan || "") + '"></div>' +
+          '<div class="field"><label for="sigMeng">Mengetahui</label><input id="sigMeng" class="control" value="' + esc(sig.mengetahui || "") + '"></div>' +
+          '<div class="field"><label for="sigMengJab">Jabatan Mengetahui</label><input id="sigMengJab" class="control" value="' + esc(sig.mengetahuiJabatan || "") + '"></div>' +
+          '<div class="field span2"><label><input id="sigSaveDefault" type="checkbox"> Simpan PJ &amp; Mengetahui sebagai default ruangan ini</label></div>' +
+        '</div>' +
+        '<div class="modal-foot"><button type="button" class="btn btn-soft" data-action="close-modal">Batal</button><button type="submit" class="btn btn-primary">Terapkan</button></div>' +
+      '</form>'
+    );
+  }
+
+  async function handleEditDbrSignersSubmit(e) {
+    e.preventDefault();
+    state.dbrSigners = {
+      petugas: $("sigPetugas").value.trim(),
+      petugasJabatan: $("sigPetugasJab").value.trim(),
+      pj: $("sigPj").value.trim(),
+      pjJabatan: $("sigPjJab").value.trim(),
+      mengetahui: $("sigMeng").value.trim(),
+      mengetahuiJabatan: $("sigMengJab").value.trim()
+    };
+    if ($("sigSaveDefault").checked && state.dbrActiveRoom) {
+      const room = state.rooms.find((r) => r.kode === state.dbrActiveRoom);
+      if (room && room.id) {
+        try {
+          await state.sb.from("ruangan").update({
+            penanggung_jawab: state.dbrSigners.pj,
+            jabatan_pj: state.dbrSigners.pjJabatan,
+            mengetahui_nama: state.dbrSigners.mengetahui,
+            mengetahui_jabatan: state.dbrSigners.mengetahuiJabatan
+          }).eq("id", room.id);
+          await loadRooms();
+        } catch (_) {}
+      }
+    }
+    closeModal();
+    render();
+    toast("Penandatangan diperbarui", "", "ok");
+  }
+
   async function printDbrDocument(kodeRuangan) {
     const room = state.rooms.find((r) => r.kode === kodeRuangan) || { kode: kodeRuangan, nama: kodeRuangan, id: null };
     const assets = state.dbrAssets || [];
     const done = assets.filter((a) => a.status_opname === "Terverifikasi" || a.status_opname === "Mutasi").length;
     const pct = assets.length ? Math.round((done / assets.length) * 100) : 0;
     const nomorDbr = "DBR-" + room.kode + "-" + Date.now().toString().slice(-6);
+    const sig = state.dbrSigners || {};
 
     if (state.user.peran === "super_admin" || state.user.peran === "supervisor") {
-      await state.sb.from("dokumen_dbr").insert({
-        nomor_dbr: nomorDbr, ruangan_id: room.id || null, kode_ruangan: room.kode, nama_ruangan: room.nama,
-        jenis: pct >= 100 ? "FINAL" : "DRAFT", total_aset: assets.length, aset_terverifikasi: done,
-        persentase: pct, kode_verifikasi_qr: makeUuid(), dibuat_oleh_id: state.user.id, dibuat_oleh_nama: state.user.nama
-      }).catch(() => {});
+      try {
+        await state.sb.from("dokumen_dbr").insert({
+          nomor_dbr: nomorDbr, ruangan_id: room.id || null, kode_ruangan: room.kode, nama_ruangan: room.nama,
+          jenis: pct >= 100 ? "FINAL" : "DRAFT", total_aset: assets.length, aset_terverifikasi: done,
+          persentase: pct, kode_verifikasi_qr: makeUuid(), dibuat_oleh_id: state.user.id, dibuat_oleh_nama: state.user.nama,
+          petugas_nama: sig.petugas || state.user.nama, pj_nama: sig.pj || "", pj_jabatan: sig.pjJabatan || "",
+          mengetahui_nama: sig.mengetahui || "", mengetahui_jabatan: sig.mengetahuiJabatan || ""
+        });
+      } catch (_) {}
     }
 
     $("printArea").innerHTML = buildDbrPaperHtml(room, assets, nomorDbr, pct);
@@ -2169,8 +2391,11 @@
     document.addEventListener("submit", (e) => {
       const id = e.target.id;
       if (id === "registerForm") handleRegisterSubmit(e);
+      else if (id === "registerOtpForm") handleRegisterOtpSubmit(e);
       else if (id === "forgotForm") handleForgotSubmit(e);
+      else if (id === "resetOtpForm") handleResetOtpSubmit(e);
       else if (id === "recoveryForm") handleRecoverySubmit(e);
+      else if (id === "editDbrSignersForm") handleEditDbrSignersSubmit(e);
       else if (id === "manualScanForm") {
         e.preventDefault();
         const val = $("manualBarcodeInput").value.trim();
@@ -2276,6 +2501,13 @@
         return;
       }
       if (action === "open-dbr-room") return openDbrRoom(target.getAttribute("data-code"));
+      if (action === "edit-dbr-signers") return openEditDbrSignersModal();
+      if (action === "resend-signup-otp") {
+        const email = target.getAttribute("data-email");
+        const { error } = await state.sb.auth.resend({ type: "signup", email });
+        toast(error ? "Gagal kirim ulang" : "OTP dikirim ulang", error ? error.message : "Periksa email Anda.", error ? "danger" : "ok");
+        return;
+      }
       if (action === "close-dbr-preview") { state.dbrActiveRoom = ""; render(); return; }
       if (action === "toggle-dbr-zoom") { state.dbrFullZoom = !state.dbrFullZoom; render(); return; }
       if (action === "print-dbr") return printDbrDocument(target.getAttribute("data-code"));
