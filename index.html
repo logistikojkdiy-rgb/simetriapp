@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="SIMETRI">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>SIMETRI v1 | Sistem Inventaris Terpadu OJK DIY</title>
+  <title>SIMETRI | Inventaris OJK DIY</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="https://ik.imagekit.io/logojkdiy/SIMETRI%20(2).png">
   <link rel="apple-touch-icon" href="https://ik.imagekit.io/logojkdiy/SIMETRI%20(2).png">
@@ -24,11 +24,14 @@
   <script src="./app.js" defer></script>
 </head>
 <body>
+  <!-- SPLASH SCREEN DENGAN LOGO SIMETRI -->
   <div id="splash" class="splash" role="status" aria-live="polite">
     <div class="splash-inner">
-      <img class="splash-logo" src="https://ik.imagekit.io/logojkdiy/SIMETRI.png" alt="Logo SIMETRI OJK DIY" width="144" height="84" fetchpriority="high">
+      <div class="splash-emblem">
+        <img class="splash-logo" src="https://ik.imagekit.io/logojkdiy/SIMETRI.png" alt="Logo SIMETRI OJK DIY" width="96" height="96" fetchpriority="high">
+      </div>
       <div class="splash-title">SIMETRI</div>
-      <p class="splash-sub">Sistem Inspeksi, Manajemen, dan Evaluasi Terpadu Rekam Inventaris</p>
+      <p class="splash-sub">Inventaris Terpadu · OJK DIY</p>
       <div class="splash-bar" aria-hidden="true"><span></span></div>
     </div>
   </div>
@@ -37,7 +40,7 @@
     <div class="loader-card">
       <div class="spinner" aria-hidden="true"></div>
       <h2 id="loadTitle">Memproses</h2>
-      <p id="loadText">Menghubungkan ke server Supabase.</p>
+      <p id="loadText">Mohon tunggu.</p>
     </div>
   </div>
 
@@ -45,73 +48,74 @@
   <div id="modalRoot" aria-live="polite"></div>
   <div id="floatingRoot" aria-live="polite"></div>
   <div id="offlineBadge" class="offline-pill hidden" role="status">
-    Mode offline: <strong id="offlineCount">0</strong> antrean menunggu sinkronisasi
+    Offline: <strong id="offlineCount">0</strong> antrean
   </div>
 
-  <!-- HALAMAN LOGIN & KONFIGURASI -->
-  <section id="loginPage" class="login-page hidden" aria-label="Masuk ke SIMETRI">
+  <!-- HALAMAN LOGIN -->
+  <section id="loginPage" class="login-page hidden" aria-label="Masuk SIMETRI">
     <div class="login-shell">
       <div class="login-brand-panel">
         <div class="brand-lockup">
-          <img class="brand-logo" src="https://ik.imagekit.io/logojkdiy/SIMETRI.png" alt="Logo SIMETRI" width="60" height="60" fetchpriority="high">
+          <img class="brand-logo" src="https://ik.imagekit.io/logojkdiy/SIMETRI.png" alt="Logo SIMETRI" width="56" height="56" fetchpriority="high">
           <div>
             <div class="brand-name">SIMETRI</div>
-            <div class="brand-sub">Kantor OJK Daerah Istimewa Yogyakarta</div>
+            <div class="brand-sub">Kantor OJK DIY</div>
           </div>
         </div>
         <div class="brand-hero">
-          <span class="version-tag">Versi 1.0</span>
-          <h1>Kendali inventaris terpadu yang cepat, rapi, dan dapat diaudit.</h1>
-          <p>Verifikasi barcode lintas perangkat, pengelolaan foto aset privat, pengajuan mutasi, dan cetak DBR resmi A4 dalam satu basis data Supabase.</p>
+          <h1>Opname aset cepat, rapi, dan terverifikasi.</h1>
+          <p>Scan barcode ruangan, kelola foto bukti, pantau mutasi, dan cetak DBR A4 langsung dari HP.</p>
         </div>
-        <ul class="capability-list" aria-label="Modul utama">
-          <li>Opname Ruangan</li>
-          <li>Scanner Kamera</li>
-          <li>Antrean Offline</li>
-          <li>Media Privat</li>
-          <li>DBR Cetak A4</li>
-          <li>Audit &amp; RBAC</li>
+        <ul class="capability-list" aria-label="Fitur utama">
+          <li>Scan QR</li>
+          <li>Ceklis Ruang</li>
+          <li>Offline Sync</li>
+          <li>Foto Privat</li>
+          <li>DBR A4</li>
+          <li>Audit Log</li>
         </ul>
       </div>
 
       <div class="login-form-panel">
         <div class="mobile-brand">
-          <img src="https://ik.imagekit.io/logojkdiy/SIMETRI.png" alt="Logo SIMETRI" width="120" height="68">
-          <div class="mobile-brand-name">SIMETRI v1</div>
+          <div class="mobile-logo-ring">
+            <img src="https://ik.imagekit.io/logojkdiy/SIMETRI.png" alt="Logo SIMETRI" width="64" height="64">
+          </div>
+          <div class="mobile-brand-name">SIMETRI</div>
+          <p class="mobile-brand-sub">Inventaris Terpadu · OJK DIY</p>
         </div>
 
         <div class="form-head">
-          <h2>Masuk ke Akun</h2>
-          <p>Gunakan email instansi resmi yang telah diaktifkan oleh Super Admin.</p>
+          <h2>Masuk</h2>
+          <p>Gunakan akun OJK DIY yang sudah aktif.</p>
         </div>
 
         <form id="loginForm" novalidate>
           <div class="field">
-            <label for="loginEmail">Email Instansi</label>
-            <input id="loginEmail" class="control" type="email" autocomplete="username" placeholder="nama.petugas@ojk.go.id" required>
+            <label for="loginEmail">Email</label>
+            <input id="loginEmail" class="control" type="email" autocomplete="username" placeholder="nama@ojk.go.id" required>
           </div>
 
           <div class="field">
-            <label for="loginPassword">Kata Sandi</label>
+            <div class="label-row">
+              <label for="loginPassword">Kata Sandi</label>
+              <button type="button" class="text-link-sm" data-action="open-forgot">Lupa sandi?</button>
+            </div>
             <div class="password-wrap">
               <input id="loginPassword" class="control" type="password" autocomplete="current-password" placeholder="Masukkan kata sandi" required>
-              <button type="button" class="icon-btn" data-action="toggle-password" aria-label="Tampilkan atau sembunyikan kata sandi">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+              <button type="button" id="togglePwdBtn" class="icon-btn" data-action="toggle-password" aria-label="Tampilkan kata sandi" aria-pressed="false">
+                <svg id="eyeIconOpen" class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg id="eyeIconClosed" class="icon hidden" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>
               </button>
             </div>
           </div>
 
-          <button type="submit" class="btn btn-primary btn-block" id="loginSubmitBtn">Masuk ke SIMETRI</button>
+          <button type="submit" class="btn btn-primary btn-block" id="loginSubmitBtn">Masuk</button>
         </form>
 
-        <div class="login-secondary-actions">
-          <button type="button" class="btn btn-outline" data-action="open-register">Daftar Akun</button>
-          <button type="button" class="btn btn-soft" data-action="open-forgot">Lupa Kata Sandi</button>
-        </div>
+        <div class="login-divider"><span>atau</span></div>
 
-        <div class="security-footer">
-          <p>Akses dilindungi autentikasi sesi terenkripsi dan kontrol hak akses berbasis peran.</p>
-        </div>
+        <button type="button" class="btn btn-outline btn-block" data-action="open-register">Daftar Akun Baru</button>
       </div>
     </div>
   </section>
@@ -120,10 +124,10 @@
   <div id="app" class="app-shell hidden">
     <aside class="sidebar" aria-label="Navigasi Utama">
       <div class="side-brand">
-        <img src="https://ik.imagekit.io/logojkdiy/SIMETRI%20(2).png" alt="SIMETRI" width="40" height="40">
+        <img src="https://ik.imagekit.io/logojkdiy/SIMETRI%20(2).png" alt="SIMETRI" width="38" height="38">
         <div>
           <strong>SIMETRI</strong>
-          <span>OJK DIY · v1.0</span>
+          <span>OJK DIY</span>
         </div>
       </div>
       <nav id="sideNav" class="side-nav"></nav>
@@ -140,22 +144,23 @@
       <header class="topbar">
         <div class="topbar-title">
           <h1 id="pageTitle">Beranda</h1>
-          <p id="pageSub">Ringkasan inventaris</p>
+          <p id="pageSub">Ringkasan aset</p>
         </div>
         <div class="topbar-actions">
           <button type="button" class="btn btn-outline" data-action="global-search">Cari Aset</button>
-          <button type="button" class="btn btn-outline" data-action="refresh">Perbarui</button>
-          <button type="button" class="avatar-btn" id="topAvatar" data-action="route" data-page="profile" aria-label="Buka Profil">U</button>
+          <button type="button" class="btn btn-outline" data-action="refresh">Segarkan</button>
+          <button type="button" class="avatar-btn" id="topAvatar" data-action="route" data-page="profile" aria-label="Profil">U</button>
         </div>
       </header>
 
       <main id="content" class="content" tabindex="-1"></main>
     </div>
 
-    <nav id="bottomNav" class="bottom-nav" aria-label="Navigasi Seluler"></nav>
+    <!-- 5 TOMBOL BOTTOM NAV DENGAN QUICK ACCESS DI TENGAH -->
+    <nav id="bottomNav" class="bottom-nav" aria-label="Navigasi Bawah"></nav>
   </div>
 
-  <!-- AREA CETAK DBR / KATALOG A4 KHUSUS PRINT -->
+  <!-- AREA CETAK DBR A4 -->
   <section id="printArea" class="print-only" aria-hidden="true"></section>
 </body>
 </html>

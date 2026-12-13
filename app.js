@@ -184,6 +184,7 @@
     root.innerHTML =
       '<div class="modal-overlay" data-action="modal-backdrop" role="dialog" aria-modal="true" aria-label="' + esc(title) + '">' +
         '<div class="modal-box' + (wide ? " wide" : "") + '">' +
+          '<div class="sheet-handle" aria-hidden="true"></div>' +
           '<div class="modal-head">' +
             '<div><h2>' + esc(title) + '</h2>' + (subtitle ? '<p>' + esc(subtitle) + '</p>' : '') + '</div>' +
             '<button type="button" class="close-btn" data-action="close-modal" aria-label="Tutup dialog">&times;</button>' +
@@ -252,7 +253,11 @@
 
     const ready = initSupabaseClient();
     setTimeout(async () => {
-      $("splash").classList.add("hidden");
+      const splash = $("splash");
+      if (splash) {
+        splash.classList.add("is-leaving");
+        setTimeout(() => splash.classList.add("hidden"), 420);
+      }
       if (!ready) {
         showLoginScreen();
         return;
@@ -507,15 +512,60 @@
       '</button>'
     ).join("");
 
-    const mobileTabs = ["home", "rooms", "scan", "activity", "profile"]
-      .map((id) => MENU_ITEMS.find((m) => m[0] === id))
-      .filter((m) => m && can(m[0]));
+    // 5 Tombol Bottom Nav: Beranda, Ruangan, [Aksi Cepat di Tengah], Aktivitas, Profil
+    const leftTabs = [
+      ["home", "Beranda", "home"],
+      ["rooms", "Ruangan", "rooms"]
+    ];
+    const rightTabs = [
+      ["activity", "Aktivitas", "activity"],
+      ["profile", "Profil", "profile"]
+    ];
 
-    $("bottomNav").innerHTML = mobileTabs.map((m) =>
-      '<button type="button" class="' + (state.page === m[0] ? "active" : "") + '" data-action="route" data-page="' + m[0] + '">' +
+    const renderTab = (m) =>
+      '<button type="button" class="nav-tab' + (state.page === m[0] ? " active" : "") + '" data-action="route" data-page="' + m[0] + '">' +
         ICONS[m[2]] + '<span>' + esc(m[1]) + '</span>' +
-      '</button>'
-    ).join("");
+      '</button>';
+
+    const centerFab =
+      '<button type="button" class="nav-center-fab" data-action="open-quick-dock" aria-label="Aksi Cepat Scan dan Ceklis">' +
+        '<span class="fab-circle">' + ICONS.scan + '</span>' +
+        '<span>Scan</span>' +
+      '</button>';
+
+    $("bottomNav").innerHTML =
+      leftTabs.map(renderTab).join("") +
+      centerFab +
+      rightTabs.map(renderTab).join("");
+  }
+
+  function openQuickDockModal() {
+    openModal(
+      "Aksi Cepat Lapangan",
+      "Pilih tugas inventaris yang ingin dijalankan.",
+      '<div class="dock-sheet-grid">' +
+        (can("scan")
+          ? '<button type="button" class="dock-action-card" data-action="quick-dock-scan">' +
+              '<span class="tile-icon">' + ICONS.scan + '</span>' +
+              '<div><strong>Scan Barcode</strong><span>Kamera QR &amp; Code-128</span></div>' +
+            '</button>'
+          : '') +
+        '<button type="button" class="dock-action-card" data-action="quick-dock-rooms">' +
+          '<span class="tile-icon ok">' + ICONS.rooms + '</span>' +
+          '<div><strong>Ceklis Ruangan</strong><span>Pilih ruang untuk opname</span></div>' +
+        '</button>' +
+        (can("activity")
+          ? '<button type="button" class="dock-action-card" data-action="quick-dock-issue">' +
+              '<span class="tile-icon warn">' + ICONS.activity + '</span>' +
+              '<div><strong>Lapor Kendala</strong><span>Rusak atau mutasi ruang</span></div>' +
+            '</button>' +
+            '<button type="button" class="dock-action-card" data-action="quick-dock-new-asset">' +
+              '<span class="tile-icon info">' + ICONS.catalog + '</span>' +
+              '<div><strong>Aset Baru</strong><span>Daftarkan barang baru</span></div>' +
+            '</button>'
+          : '') +
+      '</div>'
+    );
   }
 
   function route(page) {
@@ -665,7 +715,7 @@
       profile: viewProfile
     };
     const fn = views[state.page] || viewHome;
-    $("content").innerHTML = mobileHeaderHtml() + fn();
+    $("content").innerHTML = mobileHeaderHtml() + '<div class="view-morph">' + fn() + '</div>';
   }
 
   function viewHome() {
@@ -697,29 +747,40 @@
         '</div>';
     }
 
+    const toneByPage = {
+      scan: "",
+      rooms: "ok",
+      activity: "warn",
+      media: "info",
+      dbr: "",
+      catalog: "info",
+      monitor: "ok",
+      admin: "warn"
+    };
     return (
       '<div class="card hero-card">' +
         '<div class="hero-top">' +
           '<div>' +
-            '<span class="badge badge-info">Database Supabase Aktif</span>' +
-            '<h2>Progres Verifikasi Fisik Aset</h2>' +
-            '<p>' + (s ? done.toLocaleString("id-ID") + ' dari ' + total.toLocaleString("id-ID") + ' aset aktif telah terverifikasi.' : 'Memuat ringkasan dari database...') + '</p>' +
+            '<span class="badge badge-info">Opname Aktif</span>' +
+            '<h2>Progres Verifikasi Aset</h2>' +
+            '<p>' + (s ? done.toLocaleString("id-ID") + ' dari ' + total.toLocaleString("id-ID") + ' aset terverifikasi.' : 'Memuat data...') + '</p>' +
           '</div>' +
           '<div class="progress-ring" style="--pct:' + Math.min(pct, 100) + '%"><strong>' + pct + '%</strong></div>' +
         '</div>' +
         '<div class="kpi-strip">' +
-          '<div class="kpi-box"><span>Total Ruangan</span><strong>' + (s ? Number(s.total_ruangan).toLocaleString("id-ID") : "-") + '</strong></div>' +
-          '<div class="kpi-box"><span>Ruangan Selesai</span><strong>' + (s ? Number(s.ruangan_selesai).toLocaleString("id-ID") : "-") + '</strong></div>' +
-          '<div class="kpi-box"><span>Pengajuan Tertunda</span><strong>' + (s ? Number(s.pengajuan_tertunda).toLocaleString("id-ID") : "-") + '</strong></div>' +
-          '<div class="kpi-box"><span>Aset Tanpa Foto</span><strong>' + (s ? Number(s.aset_tanpa_foto).toLocaleString("id-ID") : "-") + '</strong></div>' +
+          '<div class="kpi-box"><span>Ruangan</span><strong>' + (s ? Number(s.total_ruangan).toLocaleString("id-ID") : "-") + '</strong></div>' +
+          '<div class="kpi-box"><span>Selesai</span><strong>' + (s ? Number(s.ruangan_selesai).toLocaleString("id-ID") : "-") + '</strong></div>' +
+          '<div class="kpi-box"><span>Pengajuan</span><strong>' + (s ? Number(s.pengajuan_tertunda).toLocaleString("id-ID") : "-") + '</strong></div>' +
+          '<div class="kpi-box"><span>Tanpa Foto</span><strong>' + (s ? Number(s.aset_tanpa_foto).toLocaleString("id-ID") : "-") + '</strong></div>' +
         '</div>' +
       '</div>' +
       sessionHtml +
-      '<div class="section-head"><div><h2>Layanan SIMETRI</h2><p>Akses modul sesuai kewenangan peran Anda.</p></div></div>' +
+      '<div class="section-head"><div><h2>Menu Layanan</h2></div></div>' +
       '<div class="quick-grid">' +
         quick.map((m) =>
           '<button type="button" class="quick-tile" data-action="route" data-page="' + m[0] + '">' +
-            ICONS[m[2]] + '<span>' + esc(m[1]) + '</span>' +
+            '<span class="tile-icon ' + (toneByPage[m[0]] || "") + '">' + ICONS[m[2]] + '</span>' +
+            '<span>' + esc(m[1]) + '</span>' +
           '</button>'
         ).join("") +
       '</div>'
@@ -1978,9 +2039,23 @@
       if (action === "logout") return handleLogout();
       if (action === "toggle-password") {
         const inp = $("loginPassword");
-        if (inp) inp.type = inp.type === "password" ? "text" : "password";
+        const eyeOpen = $("eyeIconOpen");
+        const eyeClosed = $("eyeIconClosed");
+        const btn = $("togglePwdBtn");
+        if (inp) {
+          const show = inp.type === "password";
+          inp.type = show ? "text" : "password";
+          if (eyeOpen) eyeOpen.classList.toggle("hidden", show);
+          if (eyeClosed) eyeClosed.classList.toggle("hidden", !show);
+          if (btn) btn.setAttribute("aria-pressed", show ? "true" : "false");
+        }
         return;
       }
+      if (action === "open-quick-dock") return openQuickDockModal();
+      if (action === "quick-dock-scan") { closeModal(); return route("scan"); }
+      if (action === "quick-dock-rooms") { closeModal(); return route("rooms"); }
+      if (action === "quick-dock-issue") { closeModal(); return openIssueModal(""); }
+      if (action === "quick-dock-new-asset") { closeModal(); return openNewAssetModal("", ""); }
       if (action === "route") return route(target.getAttribute("data-page"));
       if (action === "refresh") {
         setLoading(true, "Memperbarui data", "Mengambil kondisi terbaru dari Supabase.");
