@@ -162,6 +162,8 @@
     torchOn: false,
     lastCode: "",
     lastAt: 0,
+    lastAnyAt: 0,
+    pausedForModal: false,
     busy: false
   };
 
@@ -2303,11 +2305,16 @@
     const code = String(rawCode || "").trim();
     const now = Date.now();
     if (!code || scanner.busy) return;
-    if (code === scanner.lastCode && now - scanner.lastAt < 2500) return;
+    if (source === "Kamera" && now - scanner.lastAnyAt < 1800) return;
+    if (code === scanner.lastCode && now - scanner.lastAt < 8000) return;
 
     scanner.busy = true;
     scanner.lastCode = code;
     scanner.lastAt = now;
+    scanner.lastAnyAt = now;
+    if (source === "Kamera" && scanner.instance && scanner.active) {
+      try { scanner.instance.pause(true); scanner.pausedForModal = true; } catch (_) {}
+    }
 
     const idempotencyKey = makeUuid();
     const isLocked = state.scanMode === "ruangan" && state.activeSession;
@@ -3214,6 +3221,22 @@
     toast("Pengaturan DBR disimpan", "Format 2 penandatangan aktif.", "ok");
   }
 
+  async function printAreaNow() {
+    const area = $("printArea");
+    if (area) {
+      const imgs = Array.from(area.querySelectorAll("img"));
+      await Promise.all(imgs.map((img) => {
+        if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+        return new Promise((res) => {
+          const t = setTimeout(res, 3500);
+          img.addEventListener("load", () => { clearTimeout(t); res(); }, { once: true });
+          img.addEventListener("error", () => { clearTimeout(t); res(); }, { once: true });
+        });
+      }));
+    }
+    window.print();
+  }
+
   async function printDbrDocument(kodeRuangan) {
     const room = state.rooms.find((r) => r.kode === kodeRuangan) || { kode: kodeRuangan, nama: kodeRuangan, id: null };
     const assets = state.dbrAssets || [];
@@ -3234,7 +3257,7 @@
     }
 
     $("printArea").innerHTML = buildDbrPaperHtml(room, assets, nomorDbr, pct);
-    window.print();
+    await printAreaNow();
   }
 
   async function handleMeepSubmit(e) {
@@ -3728,6 +3751,9 @@
       if (Array.isArray(l.laporan_kerja_foto)) {
         l.laporan_kerja_foto.forEach((f) => { if (f.storage_path) allPaths.push(f.storage_path); });
       }
+      if (Array.isArray(l.laporan_kerja_biaya)) {
+        l.laporan_kerja_biaya.forEach((b) => { if (b.kwitansi_path) allPaths.push(b.kwitansi_path); });
+      }
     });
     const signedMap = {};
     if (allPaths.length) {
@@ -3746,7 +3772,7 @@
         l.laporan_kerja_biaya.forEach((b) => {
           const rp = Number(b.jumlah_rp || 0);
           totalBiaya += rp;
-          biayaRows.push({ nomor: l.nomor_laporan, tanggal: l.tanggal, uraian: b.uraian, jumlah_rp: rp });
+          biayaRows.push({ nomor: l.nomor_laporan, tanggal: l.tanggal, uraian: b.uraian, jumlah_rp: rp, kwitansi_path: b.kwitansi_path || "" });
         });
       }
     });
@@ -3754,20 +3780,6 @@
     const docRef = "LAP-OJK-" + new Date().toISOString().slice(0, 10).replace(/-/g, "");
     const verifUrl = "https://logistikojkdiy-rgb.github.io/simetriapp/verifikasi.html?ref=" + encodeURIComponent(docRef) + "&jenis=" + encodeURIComponent("Laporan Kerja Teknisi") + "&tgl=" + encodeURIComponent(localDateWib(new Date())) + "&oleh=" + encodeURIComponent(state.user.nama);
     const qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=56x56&data=" + encodeURIComponent(verifUrl);
-
-    const photoSections = laps.filter((l) => Array.isArray(l.laporan_kerja_foto) && l.laporan_kerja_foto.length).map((l) =>
-      '<div style="margin-top:12px">' +
-        '<div style="font-size:11px;font-weight:700;color:#7d1022">' + esc(l.nomor_laporan) + ' · ' + esc(l.jenis_pekerjaan) + ' (' + esc(l.lokasi) + ')</div>' +
-        '<div class="report-photo-grid">' +
-          l.laporan_kerja_foto.slice(0, 10).map((f, idx) =>
-            '<div class="report-photo-box">' +
-              (signedMap[f.storage_path] ? '<img src="' + esc(signedMap[f.storage_path]) + '" alt="Foto ' + (idx + 1) + '">' : '') +
-              '<div>Foto ' + (idx + 1) + '</div>' +
-            '</div>'
-          ).join("") +
-        '</div>' +
-      '</div>'
-    ).join("");
 
     return (
       '<article class="dbr-paper">' +
@@ -3785,30 +3797,37 @@
           '<div><strong>Ringkasan:</strong> ' + laps.length + ' kegiatan (' + esc(jenisSummary) + ') · Total Biaya: Rp ' + totalBiaya.toLocaleString("id-ID") + '</div>' +
         '</div></div>' +
         '<table class="dbr-table">' +
-          '<thead><tr><th>No</th><th>Nomor</th><th>Tanggal &amp; Jam</th><th>Petugas</th><th>Jenis &amp; Lokasi</th><th>Uraian &amp; Hasil</th><th>Status</th></tr></thead>' +
+          '<thead><tr><th>No</th><th>Tanggal &amp; Jam</th><th>Petugas</th><th>Jenis &amp; Lokasi</th><th>Uraian &amp; Hasil</th><th>Lampiran Foto</th><th>Status</th></tr></thead>' +
           '<tbody>' +
             (laps.length
-              ? laps.map((l, idx) =>
-                  '<tr><td>' + (idx + 1) + '</td><td>' + esc(l.nomor_laporan) + '</td><td>' + esc(l.tanggal + ' ' + l.jam_mulai + (l.jam_selesai ? '-' + l.jam_selesai : '')) + '</td><td>' + esc(l.petugas_nama) + '</td><td>' + esc(l.jenis_pekerjaan + ' · ' + l.lokasi) + '</td><td>' + esc(l.uraian_kegiatan + (l.hasil ? ' [' + l.hasil + ']' : '')) + '</td><td><strong>' + esc(l.status) + '</strong></td></tr>'
-                ).join("")
+              ? laps.map((l, idx) => {
+                  const fStrip = Array.isArray(l.laporan_kerja_foto) && l.laporan_kerja_foto.length
+                    ? '<div class="tbl-thumb-strip">' + l.laporan_kerja_foto.slice(0, 10).map((f, fi) => signedMap[f.storage_path] ? '<img src="' + esc(signedMap[f.storage_path]) + '" alt="Foto ' + (fi + 1) + '">' : '').join("") + '</div>'
+                    : '-';
+                  return '<tr><td>' + (idx + 1) + '</td><td>' + esc(l.tanggal + ' ' + l.jam_mulai + (l.jam_selesai ? '-' + l.jam_selesai : '')) + '<br><span style="font-size:9px;color:#52525b">' + esc(l.nomor_laporan) + '</span></td><td>' + esc(l.petugas_nama) + '</td><td>' + esc(l.jenis_pekerjaan + ' · ' + l.lokasi) + '</td><td>' + esc(l.uraian_kegiatan + (l.hasil ? ' [' + l.hasil + ']' : '')) + '</td><td>' + fStrip + '</td><td><strong>' + esc(l.status) + '</strong></td></tr>';
+                }).join("")
               : '<tr><td colspan="7" style="text-align:center">Tidak ada laporan kerja pada periode ini.</td></tr>') +
           '</tbody>' +
         '</table>' +
         (biayaRows.length
           ? '<div style="margin-top:14px"><strong style="font-size:12px">REKAP PENGELUARAN / ANGGARAN PERBAIKAN</strong>' +
-              '<table class="dbr-table" style="margin-top:6px"><thead><tr><th>No</th><th>Nomor Laporan</th><th>Tanggal</th><th>Uraian Pengeluaran</th><th>Jumlah (Rp)</th></tr></thead><tbody>' +
-              biayaRows.map((b, i) => '<tr><td>' + (i + 1) + '</td><td>' + esc(b.nomor) + '</td><td>' + esc(b.tanggal) + '</td><td>' + esc(b.uraian) + '</td><td style="text-align:right">Rp ' + b.jumlah_rp.toLocaleString("id-ID") + '</td></tr>').join("") +
-              '<tr><td colspan="4" style="text-align:right"><strong>TOTAL PENGELUARAN</strong></td><td style="text-align:right"><strong>Rp ' + totalBiaya.toLocaleString("id-ID") + '</strong></td></tr>' +
+              '<table class="dbr-table" style="margin-top:6px"><thead><tr><th>No</th><th>Nomor Laporan</th><th>Tanggal</th><th>Uraian Pengeluaran</th><th>Kwitansi</th><th>Jumlah (Rp)</th></tr></thead><tbody>' +
+              biayaRows.map((b, i) => {
+                const kwHtml = b.kwitansi_path && signedMap[b.kwitansi_path]
+                  ? '<div class="tbl-thumb-strip"><img src="' + esc(signedMap[b.kwitansi_path]) + '" alt="Kwitansi"></div>'
+                  : '-';
+                return '<tr><td>' + (i + 1) + '</td><td>' + esc(b.nomor) + '</td><td>' + esc(b.tanggal) + '</td><td>' + esc(b.uraian) + '</td><td>' + kwHtml + '</td><td style="text-align:right">Rp ' + b.jumlah_rp.toLocaleString("id-ID") + '</td></tr>';
+              }).join("") +
+              '<tr><td colspan="5" style="text-align:right"><strong>TOTAL PENGELUARAN</strong></td><td style="text-align:right"><strong>Rp ' + totalBiaya.toLocaleString("id-ID") + '</strong></td></tr>' +
               '</tbody></table></div>'
           : '') +
-        (photoSections ? '<div style="margin-top:14px"><strong style="font-size:12px">LAMPIRAN DOKUMENTASI FOTO PEKERJAAN</strong>' + photoSections + '</div>' : '') +
         '<div class="dbr-footer">' +
           '<div class="dbr-sign-grid" style="grid-template-columns:repeat(3,1fr);gap:14px;font-size:11px">' +
             '<div class="dbr-sign-box"><div>Pelaksana</div><div class="dbr-sign-space"></div><strong>' + esc(state.user.nama) + '</strong></div>' +
             '<div class="dbr-sign-box"><div>Diperiksa</div><div class="dbr-sign-space"></div><strong>Supervisor Logistik &amp; MEEP</strong></div>' +
             '<div class="dbr-sign-box"><div>Mengetahui</div><div class="dbr-sign-space"></div><strong>Kepala Subbagian Logistik</strong></div>' +
           '</div>' +
-          '<div class="dbr-qr-footer"><img src="' + qrUrl + '" alt="QR Verifikasi" width="52" height="52"><div>Verifikasi QR</div></div>' +
+          '<div class="dbr-qr-footer"><div><strong>Verifikasi Dokumen Resmi</strong><br>Scan QR untuk cek keabsahan</div><img src="' + qrUrl + '" alt="QR Verifikasi" width="48" height="48"></div>' +
         '</div>' +
       '</article>'
     );
@@ -3839,7 +3858,7 @@
     setLoading(true, "Menyiapkan PDF A4", "");
     try {
       $("printArea").innerHTML = await buildLaporanOjkHtml(laps, periodeLabel);
-      window.print();
+      await printAreaNow();
     } finally {
       setLoading(false);
     }
@@ -4157,8 +4176,22 @@
       const action = target.getAttribute("data-action");
 
       if (action === "modal-backdrop") { if (e.target === target) closeModal(); return; }
-      if (action === "close-modal") return closeModal();
-      if (action === "close-floating") { $("floatingRoot").innerHTML = ""; return; }
+      if (action === "close-modal") {
+        closeModal();
+        if (scanner.instance && scanner.active && scanner.pausedForModal) {
+          try { scanner.instance.resume(); } catch (_) {}
+          scanner.pausedForModal = false;
+        }
+        return;
+      }
+      if (action === "close-floating") {
+        $("floatingRoot").innerHTML = "";
+        if (scanner.instance && scanner.active && scanner.pausedForModal) {
+          try { scanner.instance.resume(); } catch (_) {}
+          scanner.pausedForModal = false;
+        }
+        return;
+      }
       if (action === "open-register") return openRegisterModal();
       if (action === "open-forgot") return openForgotModal();
       if (action === "logout") return handleLogout();
