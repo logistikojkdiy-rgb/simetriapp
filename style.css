@@ -433,7 +433,7 @@ textarea.control { padding: 11px 13px; min-height: 86px; resize: vertical; }
 .camera-stage { position: relative; width: 100%; min-height: 260px; border-radius: var(--radius-md); background: #101520; color: #ffffff; overflow: hidden; display: flex; align-items: center; justify-content: center; }
 #qrReader { width: 100%; }
 .camera-placeholder { text-align: center; padding: 20px; color: #d4dae6; font-size: 13px; }
-.scan-controls-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+.scan-controls-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
 .scan-list { max-height: 420px; overflow-y: auto; display: grid; gap: 8px; }
 
 .asset-item { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 11px; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--surface); }
@@ -606,6 +606,12 @@ textarea.control { padding: 11px 13px; min-height: 86px; resize: vertical; }
 .report-mini-img { width: 54px; height: 38px; object-fit: cover; border-radius: 3px; border: 1px solid #d4d4d8; display: block; }
 .print-sheet-break { page-break-after: always; }
 .print-sheet-break:last-child { page-break-after: auto; }
+.dbr-table thead { display: table-header-group; }
+.dbr-table tfoot { display: table-footer-group; }
+.dbr-table tr { break-inside: avoid; page-break-inside: avoid; }
+.dbr-paper.wide-sheet .dbr-table th, .dbr-paper.wide-sheet .dbr-table td { font-size: 7.5px; padding: 3px 4px; }
+.scan-zoom-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-subtle); font-size: 12px; }
+.scan-zoom-row input[type="range"] { flex: 1; accent-color: var(--accent); }
 .filter-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .akses-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-subtle); }
 .akses-item { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
@@ -695,7 +701,7 @@ textarea.control { padding: 11px 13px; min-height: 86px; resize: vertical; }
   @keyframes sheetUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
 
   .floating-card { bottom: calc(88px + var(--safe-bottom)); }
-  .scan-controls-grid { grid-template-columns: repeat(2, 1fr); }
+  .scan-controls-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 @media (max-width: 640px) {

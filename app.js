@@ -83,18 +83,18 @@
 
   const PAGE_META = {
     home: ["Beranda", "Ringkasan aset & opname"],
-    rooms: ["Ruangan", "Daftar ruangan & ceklis aset"],
-    scan: ["Scan Aset", "Scan bebas atau kunci ruangan"],
-    meep: ["Ceklis & Logbook", "Laporan kerja, ceklis titik & rekap"],
-    logbook: ["Logbook Sistem", "Jejak aktivitas otomatis pegawai"],
+    rooms: ["Ruangan", "Daftar ruangan & DBR"],
+    scan: ["Scan Aset", "Pemindaian QR & barcode"],
+    meep: ["Ceklis & Logbook", "Formulir MEEP, laporan kerja & arsip PDF"],
+    logbook: ["Logbook Sistem", "Jejak aktivitas pegawai"],
     activity: ["Aktivitas", "Sinkronisasi & pengajuan"],
     media: ["Media Aset", "Kelengkapan foto inventaris"],
-    dbr: ["DBR A4", "Preview & cetak Daftar Barang Ruangan"],
-    catalog: ["Katalog", "Rekap kategori & merek 1.838 aset"],
+    dbr: ["DBR A4", "Daftar Barang Ruangan & cetak massal"],
+    catalog: ["Katalog Aset", "Daftar & foto inventaris"],
     monitor: ["Monitoring", "Progres pemeriksaan tiap ruangan"],
-    users: ["Pengguna", "Aktivasi akun & ubah peran"],
+    users: ["Pengguna", "Aktivasi akun & hak akses"],
     admin: ["Administrasi", "Periode opname, audit & backup"],
-    profile: ["Profil", "Akun & keamanan sandi"]
+    profile: ["Profil", "Akun & kartu petugas"]
   };
 
   const state = {
@@ -126,7 +126,7 @@
     realtimeChannel: null,
     realtimeConnected: false,
     realtimeTimer: null,
-    meepTab: "laporan",
+    meepTab: "ceklist",
     meepSubCheck: "perangkat",
     meepCategories: [],
     meepPoints: [],
@@ -137,14 +137,18 @@
     meepSummary: null,
     meepInspections: [],
     meepRencana: [],
+    arsipPdfList: [],
     meepPlanMonth: new Date().getMonth() + 1,
     meepRecapViewMode: "table",
     meepPhotoStaging: [],
     meepBnrpValues: {},
+    emDraftPhotos: [],
+    emRemovedPaths: [],
     laporanList: [],
     laporanStatusFilter: "",
     laporanViewMode: "table",
     lkDraftPhotos: [],
+    lkRemovedPaths: [],
     lkDraftBiaya: [],
     lkEditId: null,
     meepFilterPreset: "bulan",
@@ -186,6 +190,11 @@
     instance: null,
     active: false,
     facingMode: "environment",
+    cameras: [],
+    cameraIdx: 0,
+    zoom: 1,
+    maxZoom: 1,
+    hasZoom: false,
     torchOn: false,
     lastCode: "",
     lastAt: 0,
@@ -1091,14 +1100,20 @@
 
   async function loadMeepData() {
     const yr = new Date().getFullYear();
-    const [katRes, ptRes, sumRes, insRes, lapRes, rkRes] = await Promise.all([
+    const isMgr = isManagerRole();
+    const reqs = [
       state.sb.from("meep_kategori").select("*").eq("aktif", true).order("urutan", { ascending: true }),
       state.sb.from("meep_titik_perangkat").select("*").order("kode_barcode", { ascending: true }),
       state.sb.rpc("ringkasan_meep_simetri"),
       state.sb.from("meep_inspeksi").select("*").order("dibuat_pada", { ascending: false }).limit(200),
       state.sb.from("laporan_kerja").select("*, laporan_kerja_foto(*), laporan_kerja_biaya(*)").order("tanggal", { ascending: false }).order("dibuat_pada", { ascending: false }).limit(120),
       state.sb.from("meep_rencana_kerja").select("*").eq("tahun", yr)
-    ]);
+    ];
+    if (isMgr) {
+      reqs.push(state.sb.from("arsip_laporan_pdf").select("*").order("dibuat_pada", { ascending: false }).limit(40));
+    }
+    const resList = await Promise.all(reqs);
+    const [katRes, ptRes, sumRes, insRes, lapRes, rkRes, arsipRes] = resList;
     if (!katRes.error && Array.isArray(katRes.data)) {
       state.meepCategories = katRes.data;
       if (!state.meepCategories.some((k) => k.kode === state.meepSelectedCategory) && state.meepCategories.length) {
@@ -1110,6 +1125,7 @@
     if (!insRes.error && Array.isArray(insRes.data)) state.meepInspections = insRes.data;
     if (!lapRes.error && Array.isArray(lapRes.data)) state.laporanList = lapRes.data;
     if (!rkRes.error && Array.isArray(rkRes.data)) state.meepRencana = rkRes.data;
+    if (arsipRes && !arsipRes.error && Array.isArray(arsipRes.data)) state.arsipPdfList = arsipRes.data;
     if (state.page === "meep") render(false);
   }
 
@@ -1347,16 +1363,20 @@
             '<div><h3 style="margin:0;font-size:15px">Kamera Barcode</h3><p style="margin:2px 0 0;font-size:12px;color:var(--ink-muted)">' + (isRoomLocked ? "Mendeteksi aset sesuai & mutasi ruangan." : "Langsung scan barang apa saja tanpa pilih ruangan.") + '</p></div>' +
             '<span class="badge ' + (navigator.onLine ? "badge-ok" : "badge-warn") + '">' + (navigator.onLine ? "Online" : "Offline") + '</span>' +
           '</div>' +
-          '<div class="camera-stage">' +
+          '<div class="camera-stage" data-action="refocus-camera">' +
             '<div id="qrReader"></div>' +
             (!scanner.active ? '<div class="camera-placeholder" id="cameraPlaceholder"><p>Ketuk Kamera untuk mulai memindai QR / Barcode.</p></div>' : '') +
           '</div>' +
           '<div class="scan-controls-grid">' +
             '<button type="button" class="btn btn-primary btn-sm" data-action="toggle-camera">' + (scanner.active ? "Stop" : "Kamera") + '</button>' +
-            '<button type="button" class="btn btn-outline btn-sm" data-action="switch-camera">Putar</button>' +
+            '<button type="button" class="btn btn-outline btn-sm" data-action="switch-camera">Lensa</button>' +
             '<button type="button" class="btn btn-outline btn-sm" data-action="toggle-torch">Senter</button>' +
+            '<button type="button" class="btn btn-outline btn-sm" data-action="refocus-camera">Fokus</button>' +
             '<button type="button" class="btn btn-soft btn-sm" data-action="open-manual-scan">Manual</button>' +
           '</div>' +
+          (scanner.active && scanner.hasZoom
+            ? '<div class="scan-zoom-row"><span>Zoom</span><input id="scanZoomSlider" type="range" min="1" max="' + scanner.maxZoom + '" step="0.1" value="' + scanner.zoom + '"><strong id="scanZoomVal">' + Number(scanner.zoom).toFixed(1) + 'x</strong></div>'
+            : '') +
           '<div class="section-head" style="margin-top:16px"><h2>Hasil Terbaru</h2><button type="button" class="btn btn-soft btn-sm" data-action="sync-offline">Sinkron</button></div>' +
           '<div id="scanRecentBox">' +
           (state.recentScans.length
@@ -2140,19 +2160,19 @@
     const sum = state.meepSummary || { rencana: [], temuan: [] };
     const isMgr = state.user.peran === "super_admin" || state.user.peran === "supervisor";
     const subTabs =
-      '<div class="scroll-tabs" role="tablist" aria-label="Submenu Ceklis dan Logbook">' +
-        '<button type="button" class="scroll-tab' + (tab === "laporan" ? " active" : "") + '" data-action="meep-tab" data-tab="laporan">' +
-          ICONS.logbook + '<div class="scroll-tab-text"><strong>Laporan Kerja</strong><span>Harian, foto &amp; biaya</span></div>' +
-        '</button>' +
+      '<div class="scroll-tabs" role="tablist" aria-label="Menu Ceklis dan Logbook">' +
         '<button type="button" class="scroll-tab' + (tab === "ceklist" ? " active" : "") + '" data-action="meep-tab" data-tab="ceklist">' +
-          ICONS.scan + '<div class="scroll-tab-text"><strong>Ceklis Titik</strong><span>Scan QR &amp; logsheet</span></div>' +
+          ICONS.meep + '<div class="scroll-tab-text"><strong>Ceklis MEEP</strong><span>Perangkat, fasilitas &amp; logsheet</span></div>' +
+        '</button>' +
+        '<button type="button" class="scroll-tab' + (tab === "laporan" ? " active" : "") + '" data-action="meep-tab" data-tab="laporan">' +
+          ICONS.logbook + '<div class="scroll-tab-text"><strong>Laporan Kerja</strong><span>Kegiatan harian, foto &amp; biaya</span></div>' +
         '</button>' +
         '<button type="button" class="scroll-tab' + (tab === "rencana" ? " active" : "") + '" data-action="meep-tab" data-tab="rencana">' +
-          ICONS.dbr + '<div class="scroll-tab-text"><strong>Rekap &amp; Cetak</strong><span>PDF, Word &amp; Excel</span></div>' +
+          ICONS.dbr + '<div class="scroll-tab-text"><strong>Arsip &amp; Cetak</strong><span>Rekap, laporan PDF &amp; rencana</span></div>' +
         '</button>' +
         (isMgr
           ? '<button type="button" class="scroll-tab' + (tab === "kelola" ? " active" : "") + '" data-action="meep-tab" data-tab="kelola">' +
-              ICONS.admin + '<div class="scroll-tab-text"><strong>Kelola Titik</strong><span>Tambah &amp; QR titik</span></div>' +
+              ICONS.admin + '<div class="scroll-tab-text"><strong>Daftar Titik</strong><span>Kelola perangkat &amp; QR</span></div>' +
             '</button>'
           : '') +
       '</div>';
@@ -2437,9 +2457,35 @@
             }).join("") +
           '</tbody></table></div>';
 
+      const arsipList = state.arsipPdfList || [];
+      const arsipHtml = isMgr
+        ? (arsipList.length
+            ? '<div class="table-wrap"><table class="excel-table">' +
+                '<thead><tr><th>No</th><th>Nomor Dokumen</th><th>Jenis</th><th>Judul Laporan</th><th>Periode</th><th>Ukuran</th><th>Dibuat</th><th>Aksi</th></tr></thead>' +
+                '<tbody>' +
+                  arsipList.map((a, idx) =>
+                    '<tr>' +
+                      '<td>' + (idx + 1) + '</td>' +
+                      '<td class="mono" style="font-size:11px">' + esc(a.nomor_dokumen) + '</td>' +
+                      '<td><span class="badge badge-info">' + esc(a.jenis_laporan) + '</span></td>' +
+                      '<td><strong>' + esc(a.judul) + '</strong><br><span style="font-size:11px;color:var(--ink-muted)">' + esc(a.dibuat_oleh_nama) + '</span></td>' +
+                      '<td>' + esc(a.periode_label) + '</td>' +
+                      '<td>' + Number(a.ukuran_kb || 0) + ' KB</td>' +
+                      '<td>' + esc(localDateWib(a.dibuat_pada)) + '</td>' +
+                      '<td><div class="row-actions">' +
+                        '<button type="button" class="btn btn-primary btn-sm" data-action="download-arsip-pdf" data-path="' + esc(a.storage_path) + '" data-name="' + esc(a.nomor_dokumen + '.pdf') + '">Unduh PDF</button>' +
+                        '<button type="button" class="btn btn-danger btn-sm" data-action="open-hard-delete" data-entity="arsip_laporan_pdf" data-id="' + esc(a.id) + '" data-label="' + esc(a.nomor_dokumen) + '">Hapus</button>' +
+                      '</div></td>' +
+                    '</tr>'
+                  ).join("") +
+                '</tbody></table></div>'
+            : '<div class="card empty-state"><p>Belum ada arsip PDF tersimpan. Gunakan tombol <strong>Simpan PDF ke Supabase</strong> pada pratinjau laporan.</p></div>')
+        : '';
+
       return (
         subTabs +
         collapseWrap("Rekap Ceklis & Ekspor Laporan Resmi OJK", '<span class="badge badge-info">' + filteredIns.length + ' data</span>', filterHtml + (state.meepRecapViewMode === "card" ? insCardHtml : insTableHtml), true) +
+        (isMgr ? collapseWrap("Arsip PDF Tersimpan di Supabase", '<span class="badge badge-info">' + arsipList.length + ' berkas</span>', arsipHtml, false) : '') +
         collapseWrap("Rencana Kerja MEEP (17 Program x Pekan I-IV)", '<span class="badge badge-info">' + monthsId[planMonth - 1] + '</span>', planTableHtml, false)
       );
     }
@@ -2563,7 +2609,7 @@
                 : '') +
               paramFieldsHtml +
               '<div class="field span2"><label>Status Ringkasan Unit (B / N / R / P)</label>' +
-                '<div class="chip-row" style="margin:0">' +
+                '<div id="meepStatusGroup" class="chip-row" style="margin:0">' +
                   [["B", "B · Baik"], ["N", "N · Normal"], ["R", "R · Rusak"], ["P", "P · Perbaikan"]].map((pair) =>
                     '<button type="button" class="chip-btn' + (stChoice === pair[0] ? " active" : "") + '" data-action="meep-status" data-val="' + pair[0] + '">' + pair[1] + '</button>'
                   ).join("") +
@@ -2581,7 +2627,7 @@
               '<div class="field span2"><label for="meepCatatan">Catatan Lapangan</label><textarea id="meepCatatan" class="control" placeholder="Wajib diisi jika ada status R atau P..."></textarea></div>' +
             '</div>' +
             '<div class="row-actions" style="margin-top:10px">' +
-              '<button type="submit" class="btn btn-primary btn-block">Simpan Inspeksi, Foto (' + state.meepPhotoStaging.length + ') &amp; Logbook</button>' +
+              '<button id="meepSubmitBtn" type="submit" class="btn btn-primary btn-block">Simpan Ceklis &amp; Logbook (' + state.meepPhotoStaging.length + ' Foto)</button>' +
             '</div>' +
           '</form>' +
         '</div>' +
@@ -2725,6 +2771,67 @@
     }
   }
 
+  function pickBestCameraId(cams) {
+    if (!Array.isArray(cams) || !cams.length) return null;
+    const isRear = (c) => /back|rear|environment|belakang/i.test(c.label || "");
+    const isSecondary = (c) => /ultra|wide-angle|0\.5|macro|tele|depth|bokeh|mono|dual/i.test(c.label || "");
+    const primaryRear = cams.find((c) => isRear(c) && !isSecondary(c));
+    if (primaryRear) return primaryRear.id;
+    const anyRear = cams.find(isRear);
+    if (anyRear) return anyRear.id;
+    return cams[cams.length - 1].id;
+  }
+
+  async function syncCameraCapabilities() {
+    scanner.hasZoom = false;
+    scanner.maxZoom = 1;
+    scanner.zoom = 1;
+    try {
+      const video = document.querySelector("#qrReader video");
+      const stream = video && video.srcObject;
+      const track = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
+      if (!track || !track.getCapabilities) return;
+      const caps = track.getCapabilities();
+      if (caps && caps.zoom && Number(caps.zoom.max) > 1) {
+        scanner.hasZoom = true;
+        scanner.maxZoom = Math.min(3.5, Number(caps.zoom.max));
+        scanner.zoom = Number(caps.zoom.min || 1);
+      }
+      if (caps && Array.isArray(caps.focusMode) && caps.focusMode.includes("continuous")) {
+        await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  async function refocusCamera() {
+    if (!scanner.active) return;
+    try {
+      const video = document.querySelector("#qrReader video");
+      const stream = video && video.srcObject;
+      const track = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
+      if (track && track.applyConstraints) {
+        const caps = track.getCapabilities ? track.getCapabilities() : {};
+        if (Array.isArray(caps.focusMode) && caps.focusMode.includes("continuous")) {
+          await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] });
+        } else if (Array.isArray(caps.focusMode) && caps.focusMode.includes("single-shot")) {
+          await track.applyConstraints({ advanced: [{ focusMode: "single-shot" }] });
+        }
+        toast("Fokus kamera diperbarui", "", "info");
+      }
+    } catch (_) {}
+  }
+
+  async function applyScannerZoom(val) {
+    const z = Number(val || 1);
+    scanner.zoom = z;
+    const lbl = $("scanZoomVal");
+    if (lbl) lbl.textContent = z.toFixed(1) + "x";
+    if (!scanner.instance || !scanner.active) return;
+    try {
+      await scanner.instance.applyVideoConstraints({ advanced: [{ zoom: z }] });
+    } catch (_) {}
+  }
+
   async function toggleCamera() {
     if (scanner.active) {
       await stopScanner();
@@ -2735,16 +2842,37 @@
     try {
       const placeholder = $("cameraPlaceholder");
       if (placeholder) placeholder.classList.add("hidden");
-      scanner.instance = new window.Html5Qrcode("qrReader");
-      await scanner.instance.start(
-        { facingMode: scanner.facingMode },
-        { fps: 10, qrbox: { width: 220, height: 170 }, aspectRatio: 1.33 },
-        (decodedText) => handleDecodedBarcode(decodedText, "Kamera"),
-        () => {}
-      );
+      let chosenId = null;
+      try {
+        if (window.Html5Qrcode.getCameras) {
+          const cams = await window.Html5Qrcode.getCameras();
+          if (Array.isArray(cams) && cams.length) {
+            scanner.cameras = cams;
+            if (!scanner.cameraIdx && cams.length > 1) {
+              const best = pickBestCameraId(cams);
+              const idx = cams.findIndex((c) => c.id === best);
+              scanner.cameraIdx = idx >= 0 ? idx : 0;
+            }
+            if (cams[scanner.cameraIdx]) chosenId = cams[scanner.cameraIdx].id;
+          }
+        }
+      } catch (_) {}
+
+      scanner.instance = new window.Html5Qrcode("qrReader", { experimentalFeatures: { useBarCodeDetectorIfSupported: true } });
+      const scanCfg = { fps: 12, qrbox: { width: 230, height: 175 }, aspectRatio: 1.333, disableFlip: false };
+      const hdTarget = chosenId
+        ? { deviceId: { exact: chosenId }, width: { ideal: 1280 }, height: { ideal: 720 }, focusMode: "continuous" }
+        : { facingMode: scanner.facingMode, width: { ideal: 1280 }, height: { ideal: 720 }, focusMode: "continuous" };
+
+      try {
+        await scanner.instance.start(hdTarget, scanCfg, (decodedText) => handleDecodedBarcode(decodedText, "Kamera"), () => {});
+      } catch (_) {
+        // Fallback ringan untuk perangkat entry-level yang menolak constraint HD/deviceId
+        await scanner.instance.start({ facingMode: scanner.facingMode }, { fps: 10, qrbox: { width: 210, height: 165 } }, (decodedText) => handleDecodedBarcode(decodedText, "Kamera"), () => {});
+      }
       scanner.active = true;
-      const btn = document.querySelector('[data-action="toggle-camera"]');
-      if (btn) btn.textContent = "Stop";
+      await syncCameraCapabilities();
+      render(false);
     } catch (_) {
       scanner.active = false;
       toast("Kamera ditolak", "Pastikan akses HTTPS dan izin kamera aktif.", "danger");
@@ -2757,11 +2885,18 @@
     }
     scanner.active = false;
     scanner.torchOn = false;
+    scanner.hasZoom = false;
     scanner.instance = null;
   }
 
   async function switchCamera() {
-    scanner.facingMode = scanner.facingMode === "environment" ? "user" : "environment";
+    if (Array.isArray(scanner.cameras) && scanner.cameras.length > 1) {
+      scanner.cameraIdx = (scanner.cameraIdx + 1) % scanner.cameras.length;
+      const lbl = (scanner.cameras[scanner.cameraIdx].label || ("Lensa " + (scanner.cameraIdx + 1))).slice(0, 32);
+      toast("Beralih kamera", lbl, "info");
+    } else {
+      scanner.facingMode = scanner.facingMode === "environment" ? "user" : "environment";
+    }
     if (scanner.active) { await stopScanner(); await toggleCamera(); }
   }
 
@@ -3884,6 +4019,28 @@
     return entries.map((kv) => (labelMap[kv[0]] || kv[0]) + ": " + kv[1]).join(" · ");
   }
 
+  function renderMeepStageHtml() {
+    if (!state.meepPhotoStaging.length) {
+      return '<p style="margin:6px 0 0;font-size:11.5px;color:var(--ink-muted)">Belum ada foto patroli di antrean. Foto otomatis dikompresi sebelum dikirim.</p>';
+    }
+    return '<div style="display:grid;gap:8px;margin-top:8px">' +
+      state.meepPhotoStaging.map((it, idx) =>
+        '<div style="display:flex;align-items:center;gap:10px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface)">' +
+          '<img src="' + esc(it.previewUrl) + '" alt="Foto ' + (idx + 1) + '" style="width:52px;height:52px;object-fit:cover;border-radius:6px">' +
+          '<div style="flex:1;min-width:0"><strong style="font-size:12px;display:block">Foto Patroli #' + (idx + 1) + '</strong><span style="font-size:11px;color:var(--ok)">Terkompresi ' + it.sizeKb + ' KB</span></div>' +
+          '<button type="button" class="btn btn-soft btn-sm" data-action="meep-stage-del" data-idx="' + idx + '" aria-label="Hapus foto">&times;</button>' +
+        '</div>'
+      ).join("") +
+    '</div>';
+  }
+
+  function updateMeepStageUi() {
+    const box = $("meepStageList");
+    if (box) box.innerHTML = renderMeepStageHtml();
+    const btn = $("meepSubmitBtn");
+    if (btn) btn.textContent = "Simpan Ceklis & Logbook (" + state.meepPhotoStaging.length + " Foto)";
+  }
+
   async function addMeepStagingFiles(fileList) {
     const raw = Array.from(fileList || []);
     if (!raw.length) return;
@@ -3902,7 +4059,7 @@
           sizeKb: Math.max(1, Math.round(comp.blob.size / 1024))
         });
       }
-      render(false);
+      updateMeepStageUi();
     } catch (err) {
       toast("Gagal proses foto", err.message, "danger");
     } finally {
@@ -3919,11 +4076,13 @@
 
     const nilaiUkur = {};
     let hasBadItem = false;
-    document.querySelectorAll("[data-meep-param]").forEach((inp) => {
+    document.querySelectorAll("#meepSubmitForm [data-meep-param]").forEach((inp) => {
       const k = inp.getAttribute("data-meep-param");
-      if (k && inp.value !== "") {
-        nilaiUkur[k] = inp.type === "number" ? Number(inp.value) : inp.value.trim();
-        if (inp.value === "R" || inp.value === "P") hasBadItem = true;
+      if (!k) return;
+      const val = inp.type === "number" ? (inp.value !== "" ? Number(inp.value) : null) : String(inp.value ?? "").trim();
+      if (val !== null && val !== "") {
+        nilaiUkur[k] = val;
+        if (val === "R" || val === "P") hasBadItem = true;
       }
     });
 
@@ -3934,7 +4093,7 @@
 
     const pt = state.meepSelectedPoint;
     const staged = state.meepPhotoStaging.slice(0, 6);
-    setLoading(true, staged.length ? "Mengunggah " + staged.length + " foto & menyimpan inspeksi" : "Menyimpan inspeksi MEEP", "");
+    setLoading(true, staged.length ? "Mengunggah " + staged.length + " foto & menyimpan ceklis" : "Menyimpan ceklis MEEP", "");
     try {
       const uploadedPaths = [];
       for (let i = 0; i < staged.length; i++) {
@@ -3962,15 +4121,15 @@
       state.meepPhotoStaging = [];
       state.meepBnrpValues = {};
       await loadMeepData();
-      toast("Inspeksi tersimpan", uploadedPaths.length ? uploadedPaths.length + " foto patroli & logbook tercatat." : "Tercatat otomatis di Logbook Pegawai.", "ok");
+      toast("Ceklis tersimpan", uploadedPaths.length ? uploadedPaths.length + " foto & logbook tercatat." : "Data masuk penuh & tercatat di Logbook.", "ok");
     } catch (err) {
-      toast("Gagal simpan MEEP", err.message, "danger");
+      toast("Gagal simpan ceklis", err.message, "danger");
     } finally {
       setLoading(false);
     }
   }
 
-  function openMeepQrScannerModal() {
+  async function openMeepQrScannerModal() {
     openModal(
       "Scan QR Titik Patroli MEEP",
       "Arahkan kamera ke label QR perangkat atau zona MEEP.",
@@ -3978,13 +4137,21 @@
       '<button type="button" class="btn btn-soft" data-action="close-modal">Tutup</button>'
     );
     if (!window.Html5Qrcode) return;
-    const qr = new window.Html5Qrcode("meepQrReaderBox");
-    qr.start({ facingMode: "environment" }, { fps: 10, qrbox: 220 }, (decoded) => {
+    let camTarget = { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 }, focusMode: "continuous" };
+    try {
+      if (window.Html5Qrcode.getCameras) {
+        const cams = await window.Html5Qrcode.getCameras();
+        const bestId = pickBestCameraId(cams);
+        if (bestId) camTarget = { deviceId: { exact: bestId }, width: { ideal: 1280 }, height: { ideal: 720 }, focusMode: "continuous" };
+      }
+    } catch (_) {}
+    const qr = new window.Html5Qrcode("meepQrReaderBox", { experimentalFeatures: { useBarCodeDetectorIfSupported: true } });
+    const onOk = (decoded) => {
       qr.stop().catch(() => {});
       const code = String(decoded || "").trim().toUpperCase();
       const found = state.meepPoints.find((p) => String(p.kode_barcode || "").toUpperCase() === code);
       closeModal();
-      if (!found) return toast("QR tidak dikenal", "Kode " + code + " belum terdaftar di titik MEEP.", "warn");
+      if (!found) return toast("QR tidak dikenal", "Kode " + code + " belum terdaftar di daftar titik MEEP.", "warn");
       const foundCat = (state.meepCategories || []).find((c) => c.kode === found.kategori_kode);
       state.meepTab = "ceklist";
       state.meepSubCheck = foundCat ? foundCat.sub_modul : "perangkat";
@@ -3993,7 +4160,10 @@
       state.meepBnrpValues = {};
       render(false);
       toast("Titik ditemukan", found.nama_unit, "ok");
-    }).catch(() => {});
+    };
+    qr.start(camTarget, { fps: 12, qrbox: 220 }, onOk, () => {}).catch(() => {
+      qr.start({ facingMode: "environment" }, { fps: 10, qrbox: 210 }, onOk, () => {}).catch(() => {});
+    });
   }
 
   function openMeepQrGeneratorModal() {
@@ -4297,7 +4467,7 @@
       closeModal();
       if (entitas === "pengguna") await loadUsersList();
       else if (entitas === "pengajuan") await loadIssues();
-      else if (entitas === "meep_inspeksi" || entitas === "meep_titik_perangkat" || entitas === "laporan_kerja") await loadMeepData();
+      else if (entitas === "meep_inspeksi" || entitas === "meep_titik_perangkat" || entitas === "laporan_kerja" || entitas === "arsip_laporan_pdf") await loadMeepData();
       else if (entitas === "logbook_pegawai") await loadLogbookData();
       await loadAuditLogs();
       render(false);
@@ -4380,6 +4550,7 @@
 
     state.lkEditId = existing ? existing.id : null;
     state.lkDraftPhotos = [];
+    state.lkRemovedPaths = [];
     state.lkDraftBiaya = existing && Array.isArray(existing.laporan_kerja_biaya)
       ? existing.laporan_kerja_biaya.map((b) => ({ uraian: b.uraian, jumlah_rp: b.jumlah_rp, kwitansi_path: b.kwitansi_path || "" }))
       : [];
@@ -4484,6 +4655,10 @@
         p_biaya_items: state.lkDraftBiaya.filter((b) => String(b.uraian || "").trim() !== "")
       });
       if (error) throw error;
+      if (state.lkRemovedPaths.length) {
+        await state.sb.storage.from("media-aset").remove(state.lkRemovedPaths).catch(() => {});
+        state.lkRemovedPaths = [];
+      }
       closeModal();
       await loadMeepData();
       toast(isAjukan ? "Laporan diajukan" : "Draf tersimpan", isAjukan ? "Menunggu persetujuan Supervisor." : "Masih bisa diedit.", "ok");
@@ -4513,13 +4688,56 @@
     );
   }
 
-  function openEditMeepInspeksiModal(id) {
+  function renderEmPhotoPreview() {
+    const box = $("emPhotoGrid");
+    const cnt = $("emPhotoCount");
+    if (cnt) cnt.textContent = state.emDraftPhotos.length + " / 6 foto";
+    if (!box) return;
+    box.innerHTML = state.emDraftPhotos.length
+      ? state.emDraftPhotos.map((p, idx) =>
+          '<div class="photo-thumb-item">' +
+            '<img src="' + esc(p.previewUrl) + '" alt="Foto ' + (idx + 1) + '">' +
+            '<button type="button" class="photo-thumb-del" data-action="em-del-photo" data-idx="' + idx + '" aria-label="Hapus foto">&times;</button>' +
+          '</div>'
+        ).join("")
+      : '<p style="margin:4px 0;font-size:11.5px;color:var(--ink-muted);grid-column:1/-1">Belum ada foto tersimpan.</p>';
+  }
+
+  async function addEmPhotosFromFiles(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    const sisa = Math.max(0, 6 - state.emDraftPhotos.length);
+    if (sisa <= 0) return toast("Batas foto tercapai", "Maksimal 6 foto per ceklis MEEP.", "warn");
+    setLoading(true, "Mengompresi foto", "");
+    try {
+      for (const f of files.slice(0, sisa)) {
+        const comp = await compressImage(f, 1200, 0.78);
+        const previewUrl = URL.createObjectURL(comp.blob);
+        state.emDraftPhotos.push({ blob: comp.blob, ext: comp.ext, mime: comp.mime, storage_path: "", previewUrl });
+      }
+      renderEmPhotoPreview();
+    } catch (err) {
+      toast("Gagal proses foto", err.message, "danger");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function openEditMeepInspeksiModal(id) {
     const ins = (state.meepInspections || []).find((x) => x.id === id);
     if (!ins) return;
-    const isMgr = state.user.peran === "super_admin" || state.user.peran === "supervisor";
+    const isMgr = isManagerRole();
     const cat = (state.meepCategories || []).find((c) => c.kode === ins.kategori_kode);
     const schema = cat && Array.isArray(cat.parameter_schema) ? cat.parameter_schema : [];
     const curVals = ins.nilai_ukur && typeof ins.nilai_ukur === "object" ? ins.nilai_ukur : {};
+    const existingPaths = Array.isArray(ins.foto_paths) ? ins.foto_paths.filter(Boolean) : [];
+    const signedMap = existingPaths.length ? await resolveSignedMap(existingPaths) : {};
+    state.emDraftPhotos = existingPaths.map((p) => ({
+      storage_path: String(p).trim().replace(/^\/+/, ""),
+      previewUrl: signedMap[String(p).trim().replace(/^\/+/, "")] || signedMap[p] || ""
+    }));
+    state.emRemovedPaths = [];
+
     const paramInputs = schema.map((f) => {
       const v = curVals[f.key] !== undefined && curVals[f.key] !== null ? String(curVals[f.key]) : "";
       if (f.type === "bnrp") {
@@ -4536,9 +4754,9 @@
     }).join("");
 
     openModal(
-      "Edit Inspeksi MEEP",
+      "Edit Ceklis MEEP",
       esc(ins.kategori_kode + " · " + localDateWib(ins.dibuat_pada)),
-      '<form id="editMeepInspeksiForm" data-id="' + esc(ins.id) + '">' +
+      '<form id="editMeepInspeksiForm" data-id="' + esc(ins.id) + '" data-kat="' + esc(ins.kategori_kode) + '">' +
         '<div class="form-grid">' +
           '<div class="field"><label for="emUnit">Nama Unit</label><input id="emUnit" class="control" value="' + esc(ins.nama_unit) + '" required></div>' +
           '<div class="field"><label for="emLantai">Lantai / Zona</label><input id="emLantai" class="control" value="' + esc(ins.lantai || "-") + '"></div>' +
@@ -4555,23 +4773,48 @@
               '</select></div>'
             : '') +
           paramInputs +
+          '<div class="field span2">' +
+            '<label>Dokumentasi Foto (<span id="emPhotoCount">0 / 6 foto</span>)</label>' +
+            '<div class="photo-picker-row">' +
+              '<label class="photo-picker-btn" for="emCamInput">Ambil Foto (Kamera)</label>' +
+              '<label class="photo-picker-btn" for="emGalInput">Pilih dari Galeri</label>' +
+            '</div>' +
+            '<input id="emCamInput" type="file" accept="image/*" capture="environment" class="hidden">' +
+            '<input id="emGalInput" type="file" accept="image/*" multiple class="hidden">' +
+            '<div id="emPhotoGrid" class="photo-thumb-grid"></div>' +
+          '</div>' +
           '<div class="field span2"><label for="emCatatan">Catatan</label><textarea id="emCatatan" class="control">' + esc(ins.catatan || "") + '</textarea></div>' +
         '</div>' +
         '<div class="modal-foot"><button type="button" class="btn btn-soft" data-action="close-modal">Batal</button><button type="submit" class="btn btn-primary">Simpan Perubahan</button></div>' +
       '</form>'
     );
+    renderEmPhotoPreview();
   }
 
   async function handleEditMeepInspeksiSubmit(e) {
     e.preventDefault();
     const id = e.target.getAttribute("data-id");
+    const katKode = e.target.getAttribute("data-kat") || "MEEP";
     const nilaiUkur = {};
     e.target.querySelectorAll("[data-em-param]").forEach((el) => {
       const k = el.getAttribute("data-em-param");
       if (k && el.value !== "") nilaiUkur[k] = el.type === "number" ? Number(el.value) : el.value.trim();
     });
-    setLoading(true, "Menyimpan perubahan inspeksi", "");
+    setLoading(true, "Menyimpan perubahan & foto", "");
     try {
+      const finalPaths = [];
+      for (let i = 0; i < state.emDraftPhotos.length; i++) {
+        const item = state.emDraftPhotos[i];
+        if (item.storage_path) {
+          finalPaths.push(item.storage_path);
+        } else if (item.blob) {
+          const path = "meep/" + katKode + "/" + Date.now() + "_" + i + "_" + Math.random().toString(36).slice(2, 6) + "." + (item.ext || "jpg");
+          const { error: upErr } = await state.sb.storage.from("media-aset").upload(path, item.blob, { contentType: item.mime || "image/jpeg", upsert: false });
+          if (upErr) throw upErr;
+          finalPaths.push(path);
+        }
+      }
+
       const { error } = await state.sb.rpc("ubah_inspeksi_meep_simetri", {
         p_id: id,
         p_nama_unit: $("emUnit").value.trim(),
@@ -4581,14 +4824,137 @@
         p_status_hasil: $("emStatus").value || "B",
         p_nilai_ukur: nilaiUkur,
         p_catatan: $("emCatatan").value.trim() || null,
-        p_status_verifikasi: $("emVerif") ? $("emVerif").value : null
+        p_status_verifikasi: $("emVerif") ? $("emVerif").value : null,
+        p_foto_paths: finalPaths
       });
       if (error) throw error;
+      if (state.emRemovedPaths.length) {
+        await state.sb.storage.from("media-aset").remove(state.emRemovedPaths).catch(() => {});
+        state.emRemovedPaths = [];
+      }
       closeModal();
       await loadMeepData();
-      toast("Inspeksi diperbarui", "Perubahan tercatat di Log Audit.", "ok");
+      toast("Ceklis diperbarui", "Data & foto tersimpan di Log Audit.", "ok");
     } catch (err) {
-      toast("Gagal ubah inspeksi", err.message, "danger");
+      toast("Gagal ubah ceklis", err.message, "danger");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function buildSchemaTableHeader(schema, leadHtml, trailHtml) {
+    const hasGroup = schema.some((f) => Boolean(f.group));
+    if (!hasGroup) {
+      return '<tr>' + leadHtml.replace(/rowspan="2"\s*/g, "") + schema.map((f) => '<th>' + esc(f.label) + '</th>').join("") + trailHtml.replace(/rowspan="2"\s*/g, "") + '</tr>';
+    }
+    const groups = [];
+    schema.forEach((f) => {
+      const gName = f.group || "Parameter";
+      if (!groups.length || groups[groups.length - 1].name !== gName) {
+        groups.push({ name: gName, count: 1 });
+      } else {
+        groups[groups.length - 1].count += 1;
+      }
+    });
+    const row1 = '<tr>' + leadHtml + groups.map((g) => '<th colspan="' + g.count + '">' + esc(g.name) + '</th>').join("") + trailHtml + '</tr>';
+    const row2 = '<tr>' + schema.map((f) => '<th>' + esc(f.label) + '</th>').join("") + '</tr>';
+    return row1 + row2;
+  }
+
+  async function saveHtmlAsCompressedPdfArchive(htmlContent, meta) {
+    if (!isManagerRole()) return toast("Akses dibatasi", "Arsip PDF hanya tersedia untuk Admin atau Supervisor.", "warn");
+    if (!window.jspdf || !window.jspdf.jsPDF || !window.html2canvas) {
+      return toast("Pustaka PDF belum siap", "Muat ulang halaman lalu coba kembali.", "warn");
+    }
+    setLoading(true, "Membuat & mengompres PDF untuk arsip Supabase", "");
+    const stage = document.createElement("div");
+    stage.style.cssText = "position:fixed;left:-12000px;top:0;width:820px;background:#ffffff;z-index:-1;";
+    document.body.appendChild(stage);
+    try {
+      stage.innerHTML = htmlContent;
+      const imgs = Array.from(stage.querySelectorAll("img"));
+      await Promise.race([
+        Promise.all(imgs.map((img) => {
+          img.crossOrigin = "anonymous";
+          if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+          return new Promise((res) => {
+            img.addEventListener("load", res, { once: true });
+            img.addEventListener("error", res, { once: true });
+          });
+        })),
+        new Promise((res) => setTimeout(res, 5000))
+      ]);
+
+      const papers = Array.from(stage.querySelectorAll("article.dbr-paper"));
+      const nodes = papers.length ? papers : [stage];
+      const { jsPDF } = window.jspdf;
+      let pdf = null;
+
+      for (let i = 0; i < nodes.length; i++) {
+        const node = nodes[i];
+        const isWide = node.classList && node.classList.contains("wide-sheet");
+        const canvas = await window.html2canvas(node, {
+          scale: 1.35,
+          useCORS: true,
+          backgroundColor: "#ffffff",
+          logging: false
+        });
+        const imgData = canvas.toDataURL("image/jpeg", 0.72);
+        const orient = isWide ? "l" : "p";
+        if (!pdf) {
+          pdf = new jsPDF({ orientation: orient, unit: "mm", format: "a4", compress: true });
+        } else {
+          pdf.addPage("a4", orient);
+        }
+        const pageW = pdf.internal.pageSize.getWidth() - 16;
+        const pageH = pdf.internal.pageSize.getHeight() - 16;
+        const ratio = Math.min(pageW / canvas.width, pageH / canvas.height);
+        const drawW = canvas.width * ratio;
+        const drawH = canvas.height * ratio;
+        pdf.addImage(imgData, "JPEG", 8, 8, drawW, drawH, undefined, "MEDIUM");
+      }
+
+      const blob = pdf.output("blob");
+      const sizeKb = Math.max(1, Math.round(blob.size / 1024));
+      const cleanNo = String(meta.nomor || ("DOC-" + Date.now())).replace(/[^A-Za-z0-9\-_]/g, "-");
+      const storagePath = "arsip-pdf/" + meta.jenis + "/" + cleanNo + "_" + Date.now() + ".pdf";
+      const { error: upErr } = await state.sb.storage.from("media-aset").upload(storagePath, blob, { contentType: "application/pdf", upsert: false });
+      if (upErr) throw upErr;
+
+      const { error: rpcErr } = await state.sb.rpc("simpan_arsip_pdf_simetri", {
+        p_nomor_dokumen: cleanNo,
+        p_jenis_laporan: meta.jenis,
+        p_judul: meta.judul,
+        p_periode_label: meta.periode || "-",
+        p_storage_path: storagePath,
+        p_ukuran_kb: sizeKb
+      });
+      if (rpcErr) throw rpcErr;
+
+      await loadMeepData();
+      toast("PDF tersimpan ke Supabase", cleanNo + ".pdf (" + sizeKb + " KB)", "ok");
+    } catch (err) {
+      toast("Gagal simpan arsip PDF", err.message, "danger");
+    } finally {
+      if (stage.parentNode) stage.parentNode.removeChild(stage);
+      setLoading(false);
+    }
+  }
+
+  async function downloadArsipPdf(path, fileName) {
+    if (!path) return;
+    setLoading(true, "Membuka arsip PDF", "");
+    try {
+      const { data, error } = await state.sb.storage.from("media-aset").createSignedUrl(path, 3600);
+      if (error || !data || !data.signedUrl) throw new Error(error ? error.message : "Tautan arsip tidak tersedia.");
+      const a = document.createElement("a");
+      a.href = data.signedUrl;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.download = fileName || "Laporan_SIMETRI.pdf";
+      a.click();
+    } catch (err) {
+      toast("Gagal unduh arsip", err.message, "danger");
     } finally {
       setLoading(false);
     }
@@ -4705,30 +5071,45 @@
       const catObj = (state.meepCategories || []).find((c) => c.kode === kode);
       const schema = catObj && Array.isArray(catObj.parameter_schema) ? catObj.parameter_schema : [];
       const isBnrp = catObj && catObj.sub_modul === "fasilitas";
-      const headerCols = isBnrp
-        ? '<th>Tanggal</th><th>Unit / Area</th>' + schema.map((f) => '<th>' + esc(f.label) + '</th>').join("") + '<th>Petugas</th>'
-        : '<th>No</th><th>Waktu</th><th>Unit / Lantai</th><th>Shift</th><th>Parameter Ukur &amp; Ceklis</th><th>Status</th><th>Teknisi</th><th>Keterangan</th>';
-      const bodyRows = isBnrp
-        ? rows.map((r) => {
-            const nv = r.nilai_ukur && typeof r.nilai_ukur === "object" ? r.nilai_ukur : {};
-            return '<tr><td>' + esc(localDateWib(r.dibuat_pada)) + '</td><td>' + esc(r.nama_unit) + '</td>' +
-              schema.map((f) => '<td style="text-align:center"><strong>' + esc(nv[f.key] || r.status_hasil) + '</strong></td>').join("") +
-              '<td>' + esc(r.teknisi_nama) + '</td></tr>';
-          }).join("")
-        : rows.map((r, idx) =>
-            '<tr><td style="text-align:center">' + (idx + 1) + '</td><td>' + esc(localDateWib(r.dibuat_pada)) + '</td><td><strong>' + esc(r.nama_unit) + '</strong><br><span style="font-size:8.5px;color:#52525b">' + esc(r.lantai + " · " + r.lokasi) + '</span></td><td style="text-align:center">' + esc(r.shift || "Harian") + '</td><td style="font-size:8.5px">' + esc(formatNilaiUkurShort(r.nilai_ukur, kode)) + '</td><td style="text-align:center"><strong>' + esc(r.status_hasil) + '</strong></td><td>' + esc(r.teknisi_nama) + '</td><td>' + esc(r.catatan || "-") + '</td></tr>'
-          ).join("");
+      const leadHtml = '<th rowspan="2">No</th><th rowspan="2">Tanggal &amp; Waktu</th><th rowspan="2">Unit / Lokasi</th><th rowspan="2">Shift</th>';
+      const trailHtml = isBnrp
+        ? '<th rowspan="2">Kondisi</th><th rowspan="2">Petugas</th><th rowspan="2">Keterangan</th>'
+        : '<th rowspan="2">Status</th><th rowspan="2">Petugas</th><th rowspan="2">Keterangan</th>';
+      const theadRows = buildSchemaTableHeader(schema, leadHtml, trailHtml);
+      const totalCols = 4 + schema.length + 3;
+      const wideClass = totalCols > 8 ? " wide-sheet" : "";
+      const bodyRows = rows.map((r, idx) => {
+        const nv = r.nilai_ukur && typeof r.nilai_ukur === "object" ? r.nilai_ukur : {};
+        const paramCells = schema.map((f) => {
+          const val = nv[f.key] !== undefined && nv[f.key] !== null && nv[f.key] !== ""
+            ? String(nv[f.key])
+            : (isBnrp ? r.status_hasil : "-");
+          return '<td style="text-align:center">' + (isBnrp ? '<strong>' + esc(val) + '</strong>' : esc(val)) + '</td>';
+        }).join("");
+        return (
+          '<tr>' +
+            '<td style="text-align:center">' + (idx + 1) + '</td>' +
+            '<td>' + esc(localDateWib(r.dibuat_pada)) + '</td>' +
+            '<td><strong>' + esc(r.nama_unit) + '</strong><br><span style="font-size:8px;color:#52525b">' + esc(r.lantai + " · " + r.lokasi) + '</span></td>' +
+            '<td style="text-align:center">' + esc(r.shift || "Harian") + '</td>' +
+            paramCells +
+            '<td style="text-align:center"><strong>' + esc(r.status_hasil) + '</strong></td>' +
+            '<td>' + esc(r.teknisi_nama) + '</td>' +
+            '<td>' + esc(r.catatan || "-") + '</td>' +
+          '</tr>'
+        );
+      }).join("");
 
       sheetSections.push(
-        '<article class="dbr-paper print-sheet-break" style="font-family:Plus Jakarta Sans,Inter,Arial,sans-serif">' +
+        '<article class="dbr-paper print-sheet-break' + wideClass + '" style="font-family:Plus Jakarta Sans,Inter,Arial,sans-serif">' +
           kopHtml((catObj ? catObj.nama.toUpperCase() : kode) + " · " + periodeLabel.toUpperCase()) +
-          '<table class="dbr-table"><thead><tr>' + headerCols + '</tr></thead><tbody>' + bodyRows + '</tbody></table>' +
-          (isBnrp ? '<div style="font-size:8.5px;color:#52525b;margin-top:4px"><strong>Keterangan:</strong> B = Baik · N = Normal · R = Rusak · P = Perbaikan</div>' : '') +
+          '<table class="dbr-table"><thead>' + theadRows + '</thead><tbody>' + bodyRows + '</tbody></table>' +
+          (isBnrp ? '<div style="font-size:8.5px;color:#52525b;margin-top:4px"><strong>Keterangan Kode:</strong> B = Baik · N = Normal · R = Rusak · P = Perbaikan</div>' : '') +
           '<div class="dbr-sign-grid" style="grid-template-columns:repeat(4,1fr);gap:8px;font-size:9px;margin-top:14px">' +
             '<div class="dbr-sign-box"><div>Pelaksana</div><div class="dbr-sign-space"></div><strong>' + esc(state.user.nama) + '</strong></div>' +
             '<div class="dbr-sign-box"><div>Diperiksa</div><div class="dbr-sign-space"></div><strong>Penyelia MEEP</strong></div>' +
             '<div class="dbr-sign-box"><div>Diketahui</div><div class="dbr-sign-space"></div><strong>Ka. Perawatan Gedung</strong></div>' +
-            '<div class="dbr-sign-box"><div>Disetujui</div><div class="dbr-sign-space"></div><strong>OJK DIY</strong></div>' +
+            '<div class="dbr-sign-box"><div>Disetujui</div><div class="dbr-sign-space"></div><strong>Kantor OJK DIY</strong></div>' +
           '</div>' +
           qrFooter("MEEP-" + String(sheetNo).padStart(2, "0") + "-" + kode) +
         '</article>'
@@ -4841,10 +5222,11 @@
       if (!countSheets) return toast("Tidak ada data", "Tidak ada bagian laporan yang dipilih.", "warn");
       openModal(
         "Pratinjau Laporan MEEP (" + countSheets + " Bagian)",
-        "Periksa tampilan sebelum mencetak PDF A4 atau mengunduh Word.",
+        "Periksa tampilan sebelum mencetak PDF, menyimpan ke Supabase, atau mengunduh Word.",
         '<div style="max-height:64vh;overflow:auto;background:#e4e4e7;padding:10px;border-radius:8px;display:grid;gap:12px">' + html + '</div>',
         '<button type="button" class="btn btn-soft" data-action="close-modal">Tutup</button>' +
         '<button type="button" class="btn btn-outline" data-action="export-meep-bundle-word">Unduh Word</button>' +
+        '<button type="button" class="btn btn-outline" data-action="save-arsip-meep">Simpan PDF Supabase</button>' +
         '<button type="button" class="btn btn-primary" data-action="print-meep-bundle">Cetak PDF A4</button>'
       );
     } finally {
@@ -4950,6 +5332,7 @@
         "Setiap ruangan dicetak pada halaman A4 terpisah lengkap dengan Kop OJK dan QR verifikasi.",
         '<div style="max-height:64vh;overflow:auto;background:#e4e4e7;padding:10px;border-radius:8px;display:grid;gap:12px">' + html + '</div>',
         '<button type="button" class="btn btn-soft" data-action="close-modal">Tutup</button>' +
+        '<button type="button" class="btn btn-outline" data-action="save-arsip-dbr-massal">Simpan PDF Supabase</button>' +
         '<button type="button" class="btn btn-primary" data-action="print-dbr-batch-100">Cetak PDF Massal (' + count + ')</button>'
       );
     } catch (err) {
@@ -5156,6 +5539,7 @@
         '<button type="button" class="btn btn-soft" data-action="close-modal">Tutup</button>' +
         '<button type="button" class="btn btn-outline" data-action="export-laporan-word">Word (.doc)</button>' +
         '<button type="button" class="btn btn-outline" data-action="export-laporan-excel">Excel (.xlsx)</button>' +
+        (isManagerRole() ? '<button type="button" class="btn btn-outline" data-action="save-arsip-lapkerja">Simpan PDF Supabase</button>' : '') +
         '<button type="button" class="btn btn-primary" data-action="print-laporan-ojk-pdf">Cetak / Simpan PDF</button>'
       );
       applyDbrScale();
@@ -5477,6 +5861,7 @@
         const idx = Number(e.target.getAttribute("data-media-ket"));
         if (state.mediaStaging[idx]) state.mediaStaging[idx].keterangan = val;
       }
+      else if (id === "scanZoomSlider") applyScannerZoom(val);
     });
 
     document.addEventListener("change", (e) => {
@@ -5500,6 +5885,7 @@
       else if (e.target.id === "logbookToInput") { state.logbookFilterPreset = ""; state.logbookFilterTo = e.target.value; render(false); }
       else if (e.target.id === "logbookCatSelect") { state.logbookCategory = e.target.value; render(false); }
       else if (e.target.id === "lkCamInput" || e.target.id === "lkGalInput") { addLkPhotosFromFiles(e.target.files); e.target.value = ""; }
+      else if (e.target.id === "emCamInput" || e.target.id === "emGalInput") { addEmPhotosFromFiles(e.target.files); e.target.value = ""; }
       else if (e.target.id === "mediaCamInput" || e.target.id === "mediaGalInput") { addMediaStagingFiles(e.target.files); e.target.value = ""; }
       else if (e.target.hasAttribute("data-media-kat")) {
         const idx = Number(e.target.getAttribute("data-media-kat"));
@@ -5586,6 +5972,7 @@
       if (action === "toggle-camera") return toggleCamera();
       if (action === "switch-camera") return switchCamera();
       if (action === "toggle-torch") return toggleTorch();
+      if (action === "refocus-camera") return refocusCamera();
       if (action === "open-manual-scan") return openManualScanModal();
       if (action === "sync-offline") return syncOfflineQueue(true);
       if (action === "pause-session") return updateSessionStatus("dijeda");
@@ -5626,15 +6013,24 @@
       if (action === "cat-filter") { state.catalogCategory = target.getAttribute("data-cat") || ""; state.catalogLimit = 24; return loadCatalogAssets(); }
       if (action === "more-catalog") { state.catalogLimit += 24; return loadCatalogAssets(); }
       if (action === "mon-filter") { state.monitorStatusFilter = target.getAttribute("data-status") || ""; state.monitorLimit = 15; return render(); }
-      if (action === "meep-tab") { state.meepTab = target.getAttribute("data-tab") || "laporan"; return render(false); }
+      if (action === "meep-tab") { state.meepTab = target.getAttribute("data-tab") || "ceklist"; return render(false); }
       if (action === "meep-subcheck") { state.meepSubCheck = target.getAttribute("data-val") || "perangkat"; state.meepBnrpValues = {}; return render(false); }
       if (action === "meep-bnrp-item") {
         const k = target.getAttribute("data-key");
         const v = target.getAttribute("data-val") || "B";
-        if (k) state.meepBnrpValues[k] = v;
-        return render(false);
+        if (k) {
+          state.meepBnrpValues[k] = v;
+          const hidden = $("mparam_" + k);
+          if (hidden) hidden.value = v;
+          const row = target.closest(".chip-row");
+          if (row) row.querySelectorAll(".chip-btn").forEach((b) => b.classList.toggle("active", b === target));
+        }
+        return;
       }
-      if (action === "meep-stage-del") { state.meepPhotoStaging.splice(Number(target.getAttribute("data-idx")), 1); return render(false); }
+      if (action === "meep-stage-del") {
+        state.meepPhotoStaging.splice(Number(target.getAttribute("data-idx")), 1);
+        return updateMeepStageUi();
+      }
       if (action === "meep-recap-mode") { state.meepRecapViewMode = target.getAttribute("data-val") || "table"; return render(false); }
       if (action === "toggle-meep-plan") return toggleMeepPlanCell(Number(target.getAttribute("data-no")), Number(target.getAttribute("data-pekan")), target.getAttribute("data-cur") || "");
       if (action === "open-meep-preview") return openMeepOjkPreview();
@@ -5665,7 +6061,67 @@
       if (action === "open-meep-bundle-preview") return openMeepBundlePreview();
       if (action === "print-meep-bundle") return printMeepBundlePdf();
       if (action === "export-meep-bundle-word") return exportMeepBundleWord();
-      if (action === "lk-del-photo") { state.lkDraftPhotos.splice(Number(target.getAttribute("data-idx")), 1); return renderLkPhotoPreview(); }
+      if (action === "save-arsip-meep") {
+        setLoading(true, "Menyiapkan arsip PDF MEEP", "");
+        try {
+          const { html, countSheets } = await buildMeepFullBundleDoc(state.lastMeepPrintOpts);
+          if (!countSheets) return toast("Tidak ada data", "Tidak ada bagian laporan yang dipilih.", "warn");
+          const pLbl = state.meepFilterFrom || state.meepFilterTo
+            ? (state.meepFilterFrom || "...") + " s.d. " + (state.meepFilterTo || "...")
+            : (state.meepFilterPreset === "hari" ? "Hari Ini" : state.meepFilterPreset === "minggu" ? "7 Hari Terakhir" : state.meepFilterPreset === "bulan" ? "Bulan Berjalan" : "Semua Periode");
+          return await saveHtmlAsCompressedPdfArchive(html, {
+            jenis: "MEEP",
+            nomor: "MEEP-" + toLocalIso(),
+            judul: "Laporan Pemeliharaan dan Inspeksi MEEP",
+            periode: pLbl
+          });
+        } finally {
+          setLoading(false);
+        }
+      }
+      if (action === "save-arsip-dbr-massal") {
+        setLoading(true, "Menyiapkan arsip PDF DBR Massal", "");
+        try {
+          const { html, count } = await buildDbrBatch100Html();
+          if (!count) return toast("Belum ada ruangan dipilih", "Centang ruangan atau selesaikan verifikasi hingga 100%.", "warn");
+          return await saveHtmlAsCompressedPdfArchive(html, {
+            jenis: "DBR_MASSAL",
+            nomor: "DBR-MASSAL-" + toLocalIso(),
+            judul: "Rekapitulasi Cetak Massal DBR (" + count + " Ruangan)",
+            periode: String(new Date().getFullYear())
+          });
+        } finally {
+          setLoading(false);
+        }
+      }
+      if (action === "save-arsip-lapkerja") {
+        setLoading(true, "Menyiapkan arsip PDF Laporan Kerja", "");
+        try {
+          const { laps, periodeLabel } = getFilteredLaporanInfo();
+          const html = await buildLaporanOjkHtml(laps, periodeLabel);
+          return await saveHtmlAsCompressedPdfArchive(html, {
+            jenis: "LAPORAN_KERJA",
+            nomor: "LAP-KERJA-" + toLocalIso(),
+            judul: "Rekapitulasi Laporan Kerja Teknisi dan Petugas",
+            periode: periodeLabel
+          });
+        } finally {
+          setLoading(false);
+        }
+      }
+      if (action === "download-arsip-pdf") return downloadArsipPdf(target.getAttribute("data-path"), target.getAttribute("data-name"));
+      if (action === "lk-del-photo") {
+        const idx = Number(target.getAttribute("data-idx"));
+        const rem = state.lkDraftPhotos.splice(idx, 1)[0];
+        if (rem && rem.storage_path) state.lkRemovedPaths.push(rem.storage_path);
+        return renderLkPhotoPreview();
+      }
+      if (action === "em-del-photo") {
+        const idx = Number(target.getAttribute("data-idx"));
+        const rem = state.emDraftPhotos.splice(idx, 1)[0];
+        if (rem && rem.storage_path) state.emRemovedPaths.push(rem.storage_path);
+        return renderEmPhotoPreview();
+      }
       if (action === "media-stage-del") { state.mediaStaging.splice(Number(target.getAttribute("data-idx")), 1); return renderMediaSelectedPreview(); }
       if (action === "lk-add-biaya") { state.lkDraftBiaya.push({ uraian: "", jumlah_rp: "" }); return renderLkBiayaList(); }
       if (action === "lk-del-biaya") { state.lkDraftBiaya.splice(Number(target.getAttribute("data-idx")), 1); return renderLkBiayaList(); }
@@ -5675,7 +6131,13 @@
       if (action === "edit-meep-point") return openMeepPointModal(target.getAttribute("data-id"));
       if (action === "toggle-meep-point") return toggleMeepPointActive(target.getAttribute("data-id"), target.getAttribute("data-aktif") === "1");
       if (action === "approve-user-quick") return approveUserQuick(target.getAttribute("data-id"));
-      if (action === "meep-status") { state.meepStatusChoice = target.getAttribute("data-val") || "B"; return render(false); }
+      if (action === "meep-status") {
+        const v = target.getAttribute("data-val") || "B";
+        state.meepStatusChoice = v;
+        const grp = $("meepStatusGroup");
+        if (grp) grp.querySelectorAll(".chip-btn").forEach((b) => b.classList.toggle("active", b === target));
+        return;
+      }
       if (action === "meep-preset") { state.meepFilterPreset = target.getAttribute("data-val") || "bulan"; state.meepFilterFrom = ""; state.meepFilterTo = ""; return render(false); }
       if (action === "logbook-preset") { state.logbookFilterPreset = target.getAttribute("data-val") || "semua"; state.logbookFilterFrom = ""; state.logbookFilterTo = ""; return render(false); }
       if (action === "open-meep-qr-scan") return openMeepQrScannerModal();
