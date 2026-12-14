@@ -2324,7 +2324,7 @@
           '<div class="filter-bar-row">' +
             '<div class="pill-rail" style="flex:1;min-width:0">' +
               (isMgr
-                ? '<button type="button" class="btn btn-primary btn-sm" data-action="open-meep-print-builder">Cetak / Unduh Laporan</button>' +
+                ? '<button type="button" class="btn btn-primary btn-sm" data-action="open-meep-print-builder">Cetak Laporan</button>' +
                   '<button type="button" class="btn btn-outline btn-sm" data-action="export-meep-excel">Excel</button>' +
                   '<button type="button" class="btn btn-soft btn-sm" data-action="open-meep-qr-gen">QR Titik</button>'
                 : '<span style="font-size:12px;color:var(--ink-muted)">Cetak laporan hanya tersedia untuk Supervisor dan Admin.</span>') +
@@ -4887,38 +4887,37 @@
 
   async function buildDbrBatch100Html() {
     const manualCodes = Array.isArray(state.dbrBatchSelected) ? state.dbrBatchSelected.filter(Boolean) : [];
-    let rooms = [];
-    if (manualCodes.length) {
-      const { data: asetRows, error: asetErr } = await state.sb
-        .from("aset")
-        .select("kode_ruangan,kode_inventaris,nama_aset,tahun_perolehan,kondisi,pengguna_aset,status_opname")
-        .in("kode_ruangan", manualCodes)
-        .eq("aktif", true)
-        .order("kode_inventaris", { ascending: true });
-      if (asetErr) throw asetErr;
-      const byRoom = {};
-      (asetRows || []).forEach((a) => {
-        if (!byRoom[a.kode_ruangan]) byRoom[a.kode_ruangan] = [];
-        byRoom[a.kode_ruangan].push(a);
-      });
-      rooms = manualCodes.map((kode) => {
-        const meta = state.rooms.find((r) => r.kode === kode) || { kode, nama: kode, penanggung_jawab: "-", jabatan_pj: "", persentase: 0 };
-        const aset = byRoom[kode] || [];
-        return {
-          kode: meta.kode,
-          nama: meta.nama,
-          penanggung_jawab: meta.penanggung_jawab || "-",
-          jabatan_pj: meta.jabatan_pj || "",
-          total_aset: aset.length,
-          persentase: Number(meta.persentase || 0),
-          aset
-        };
-      });
-    } else {
-      const { data, error } = await state.sb.rpc("ambil_dbr_massal_100_simetri", { p_kode_ruangan: null });
-      if (error) throw error;
-      rooms = Array.isArray(data) ? data : [];
-    }
+    const targetCodes = manualCodes.length
+      ? manualCodes
+      : state.rooms.filter((r) => Number(r.persentase || 0) >= 100).map((r) => r.kode);
+    if (!targetCodes.length) return { html: "", count: 0 };
+
+    const { data: asetRows, error: asetErr } = await state.sb
+      .from("aset")
+      .select("kode_ruangan,kode_inventaris,nama_aset,tahun_perolehan,kondisi,pengguna_aset,status_opname")
+      .in("kode_ruangan", targetCodes)
+      .eq("status_data", "aktif")
+      .order("kode_inventaris", { ascending: true });
+    if (asetErr) throw asetErr;
+
+    const byRoom = {};
+    (asetRows || []).forEach((a) => {
+      if (!byRoom[a.kode_ruangan]) byRoom[a.kode_ruangan] = [];
+      byRoom[a.kode_ruangan].push(a);
+    });
+    const rooms = targetCodes.map((kode) => {
+      const meta = state.rooms.find((r) => r.kode === kode) || { kode, nama: kode, penanggung_jawab: "-", jabatan_pj: "", persentase: 0 };
+      const aset = byRoom[kode] || [];
+      return {
+        kode: meta.kode,
+        nama: meta.nama,
+        penanggung_jawab: meta.penanggung_jawab || "-",
+        jabatan_pj: meta.jabatan_pj || "",
+        total_aset: aset.length,
+        persentase: Number(meta.persentase || 0),
+        aset
+      };
+    });
     if (!rooms.length) return { html: "", count: 0 };
     const yr = new Date().getFullYear();
     const coverHtml =
