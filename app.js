@@ -681,6 +681,10 @@
   // --------------------------------------------------------------------------
   function can(page) {
     if (!state.user) return false;
+    if (page === "profile") return true;
+    if (Array.isArray(state.user.akses_modul) && state.user.akses_modul.length) {
+      return state.user.akses_modul.includes(page);
+    }
     return (ACCESS[state.user.peran] || []).includes(page);
   }
 
@@ -1208,19 +1212,19 @@
     });
 
     const headerCard = isRoomLocked
-      ? '<div class="card" style="margin-bottom:14px">' +
+      ? '<div id="scanSessionHeader" class="card" style="margin-bottom:14px">' +
           '<div class="row-actions" style="justify-content:space-between">' +
             '<div>' +
               '<span class="badge badge-ok">Mode Kunci Ruangan</span>' +
               '<h2 style="margin:6px 0 2px;font-size:16px">' + esc(ses.nama_ruangan) + '</h2>' +
-              '<p style="margin:0;font-size:12px;color:var(--ink-muted)">' + doneCount + ' dari ' + total + ' aset (' + pct + '%)</p>' +
+              '<p id="scanProgressText" style="margin:0;font-size:12px;color:var(--ink-muted)">' + doneCount + ' dari ' + total + ' aset (' + pct + '%)</p>' +
             '</div>' +
             '<div class="row-actions">' +
               '<button type="button" class="btn btn-warn btn-sm" data-action="pause-session">Jeda</button>' +
               '<button type="button" class="btn btn-ok btn-sm" data-action="finish-session">Selesai</button>' +
             '</div>' +
           '</div>' +
-          '<div class="progress-bar ok" style="margin-top:10px"><span style="width:' + Math.min(pct, 100) + '%"></span></div>' +
+          '<div class="progress-bar ok" style="margin-top:10px"><span id="scanProgressBar" style="width:' + Math.min(pct, 100) + '%"></span></div>' +
         '</div>'
       : '';
 
@@ -1247,6 +1251,7 @@
             '<button type="button" class="btn btn-soft btn-sm" data-action="open-manual-scan">Manual</button>' +
           '</div>' +
           '<div class="section-head" style="margin-top:16px"><h2>Hasil Terbaru</h2><button type="button" class="btn btn-soft btn-sm" data-action="sync-offline">Sinkron</button></div>' +
+          '<div id="scanRecentBox">' +
           (state.recentScans.length
             ? '<div class="grid" style="gap:8px">' + state.recentScans.slice(0, 5).map((item) =>
                 '<div class="asset-item ' + (item.ok ? "verified" : "mutasi") + '">' +
@@ -1255,9 +1260,10 @@
                 '</div>'
               ).join("") + '</div>'
             : '<p style="font-size:12px;color:var(--ink-muted);margin:0">Belum ada barcode dipindai.</p>') +
+          '</div>' +
         '</div>' +
 
-        '<div class="card">' +
+        '<div id="scanRightCard" class="card">' +
           '<div class="row-actions" style="justify-content:space-between;margin-bottom:10px">' +
             '<h3 style="margin:0;font-size:15px">' + (isRoomLocked ? "Daftar Aset Ruangan" : "Pendaftaran Cepat") + '</h3>' +
             '<button type="button" class="btn btn-soft btn-sm" data-action="open-new-asset" data-room="' + esc(isRoomLocked ? ses.kode_ruangan : "") + '">+ Aset Baru</button>' +
@@ -1570,6 +1576,10 @@
     );
   }
 
+  function shortCatLabel(name) {
+    return String(name || "").replace(/\s*\(Pungutan\)/gi, "").trim();
+  }
+
   function viewCatalog() {
     const cat = state.catalogSummary;
     const total = cat ? Number(cat.total_aset || 0) : 0;
@@ -1577,31 +1587,37 @@
     const items = state.catalogAssets || [];
 
     const catChips =
-      '<div class="chip-row">' +
-        '<button type="button" class="chip-btn' + (!state.catalogCategory ? " active" : "") + '" data-action="cat-filter" data-cat="">Semua (' + total.toLocaleString("id-ID") + ')</button>' +
-        cats.slice(0, 8).map((k) =>
-          '<button type="button" class="chip-btn' + (state.catalogCategory === k.kategori ? " active" : "") + '" data-action="cat-filter" data-cat="' + esc(k.kategori) + '">' + esc(k.kategori) + ' (' + Number(k.total) + ')</button>'
+      '<div class="scroll-tabs" role="tablist" aria-label="Kategori Katalog">' +
+        '<button type="button" class="scroll-tab' + (!state.catalogCategory ? " active" : "") + '" data-action="cat-filter" data-cat="">' +
+          ICONS.catalog + '<div class="scroll-tab-text"><strong>Semua Aset</strong><span>' + total.toLocaleString("id-ID") + ' unit</span></div>' +
+        '</button>' +
+        cats.slice(0, 10).map((k) =>
+          '<button type="button" class="scroll-tab' + (state.catalogCategory === k.kategori ? " active" : "") + '" data-action="cat-filter" data-cat="' + esc(k.kategori) + '">' +
+            ICONS.rooms + '<div class="scroll-tab-text"><strong>' + esc(shortCatLabel(k.kategori)) + '</strong><span>' + Number(k.total).toLocaleString("id-ID") + ' unit</span></div>' +
+          '</button>'
         ).join("") +
       '</div>';
 
     const filters =
-      '<div class="toolbar" style="margin-bottom:10px">' +
-        '<input id="catalogSearchInput" class="control" type="search" placeholder="Cari nama, kode inventaris, atau merek..." value="' + esc(state.catalogQuery) + '">' +
-        '<select id="catalogRoomSelect" class="control" style="max-width:210px">' +
-          '<option value="">Semua Ruangan</option>' +
-          state.rooms.map((r) => '<option value="' + esc(r.kode) + '"' + (state.catalogRoom === r.kode ? " selected" : "") + '>' + esc(r.nama) + '</option>').join("") +
-        '</select>' +
-        '<select id="catalogCondSelect" class="control" style="max-width:150px">' +
-          '<option value="">Semua Kondisi</option>' +
-          '<option value="Baik"' + (state.catalogCondition === "Baik" ? " selected" : "") + '>Baik</option>' +
-          '<option value="Rusak Ringan"' + (state.catalogCondition === "Rusak Ringan" ? " selected" : "") + '>Rusak Ringan</option>' +
-          '<option value="Rusak Berat"' + (state.catalogCondition === "Rusak Berat" ? " selected" : "") + '>Rusak Berat</option>' +
-        '</select>' +
-        '<select id="catalogPhotoSelect" class="control" style="max-width:155px">' +
-          '<option value="">Semua Foto</option>' +
-          '<option value="ada"' + (state.catalogPhotoFilter === "ada" ? " selected" : "") + '>Sudah Berfoto</option>' +
-          '<option value="belum"' + (state.catalogPhotoFilter === "belum" ? " selected" : "") + '>Belum Berfoto</option>' +
-        '</select>' +
+      '<div class="filter-panel">' +
+        '<div class="filter-grid">' +
+          '<input id="catalogSearchInput" class="control" type="search" placeholder="Cari nama, kode, merek..." value="' + esc(state.catalogQuery) + '">' +
+          '<select id="catalogRoomSelect" class="control">' +
+            '<option value="">Semua Ruangan</option>' +
+            state.rooms.map((r) => '<option value="' + esc(r.kode) + '"' + (state.catalogRoom === r.kode ? " selected" : "") + '>' + esc(r.nama) + '</option>').join("") +
+          '</select>' +
+          '<select id="catalogCondSelect" class="control">' +
+            '<option value="">Semua Kondisi</option>' +
+            '<option value="Baik"' + (state.catalogCondition === "Baik" ? " selected" : "") + '>Baik</option>' +
+            '<option value="Rusak Ringan"' + (state.catalogCondition === "Rusak Ringan" ? " selected" : "") + '>Rusak Ringan</option>' +
+            '<option value="Rusak Berat"' + (state.catalogCondition === "Rusak Berat" ? " selected" : "") + '>Rusak Berat</option>' +
+          '</select>' +
+          '<select id="catalogPhotoSelect" class="control">' +
+            '<option value="">Semua Foto</option>' +
+            '<option value="ada"' + (state.catalogPhotoFilter === "ada" ? " selected" : "") + '>Sudah Berfoto</option>' +
+            '<option value="belum"' + (state.catalogPhotoFilter === "belum" ? " selected" : "") + '>Belum Berfoto</option>' +
+          '</select>' +
+        '</div>' +
       '</div>';
 
     const grid = items.length
@@ -2509,12 +2525,74 @@
       const tasks = [loadSummary(), loadRooms()];
       if (roomCode) tasks.push(loadRoomAssets(roomCode));
       await Promise.allSettled(tasks);
-      if (!scanner.active) render();
+      if (scanner.active) updateScanSessionDom();
+      else render(false);
     } catch (err) {
       playFeedback(false);
       toast("Scan gagal", err.message, "danger");
     } finally {
       setTimeout(() => { scanner.busy = false; }, 500);
+    }
+  }
+
+  function updateScanSessionDom() {
+    if (state.page !== "scan") return;
+    const ses = state.activeSession;
+    const isRoomLocked = state.scanMode === "ruangan" && Boolean(ses);
+    const assets = isRoomLocked ? (state.roomAssets[ses.kode_ruangan] || []) : [];
+    const doneCount = assets.filter((a) => a.status_opname === "Terverifikasi" || a.status_opname === "Mutasi").length;
+    const total = assets.length || (ses ? Number(ses.total_aset || 0) : 0);
+    const pct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+
+    const ptEl = $("scanProgressText");
+    if (ptEl) ptEl.textContent = doneCount + " dari " + total + " aset (" + pct + "%)";
+    const pbEl = $("scanProgressBar");
+    if (pbEl) pbEl.style.width = Math.min(pct, 100) + "%";
+
+    const rb = $("scanRecentBox");
+    if (rb) {
+      rb.innerHTML = state.recentScans.length
+        ? '<div class="grid" style="gap:8px">' + state.recentScans.slice(0, 5).map((item) =>
+            '<div class="asset-item ' + (item.ok ? "verified" : "mutasi") + '">' +
+              '<div><h4>' + esc(item.code) + '</h4><p>' + esc(item.message) + '</p></div>' +
+              '<span style="font-size:11px;color:var(--ink-muted)">' + esc(item.time) + '</span>' +
+            '</div>'
+          ).join("") + '</div>'
+        : '<p style="font-size:12px;color:var(--ink-muted);margin:0">Belum ada barcode dipindai.</p>';
+    }
+
+    const rc = $("scanRightCard");
+    if (rc && isRoomLocked) {
+      const filteredAssets = assets.filter((a) => {
+        const ok = a.status_opname === "Terverifikasi" || a.status_opname === "Mutasi";
+        if (state.scanFilter === "done") return ok;
+        if (state.scanFilter === "pending") return !ok;
+        return true;
+      });
+      rc.innerHTML =
+        '<div class="row-actions" style="justify-content:space-between;margin-bottom:10px">' +
+          '<h3 style="margin:0;font-size:15px">Daftar Aset Ruangan</h3>' +
+          '<button type="button" class="btn btn-soft btn-sm" data-action="open-new-asset" data-room="' + esc(ses.kode_ruangan) + '">+ Aset Baru</button>' +
+        '</div>' +
+        '<div class="row-actions" style="margin-bottom:10px">' +
+          '<button type="button" class="btn btn-sm ' + (state.scanFilter === "all" ? "btn-primary" : "btn-outline") + '" data-action="set-scan-filter" data-filter="all">Semua (' + total + ')</button>' +
+          '<button type="button" class="btn btn-sm ' + (state.scanFilter === "done" ? "btn-primary" : "btn-outline") + '" data-action="set-scan-filter" data-filter="done">Sudah (' + doneCount + ')</button>' +
+          '<button type="button" class="btn btn-sm ' + (state.scanFilter === "pending" ? "btn-primary" : "btn-outline") + '" data-action="set-scan-filter" data-filter="pending">Belum (' + Math.max(total - doneCount, 0) + ')</button>' +
+        '</div>' +
+        '<div class="scan-list">' +
+          (filteredAssets.length
+            ? filteredAssets.map((a) => {
+                const isOk = a.status_opname === "Terverifikasi";
+                const isMut = a.status_opname === "Mutasi";
+                return (
+                  '<div class="asset-item ' + (isOk ? "verified" : isMut ? "mutasi" : "") + '">' +
+                    '<div><h4>' + esc(a.nama_aset) + '</h4><p>' + esc(a.kode_inventaris) + ' · ' + esc(a.kondisi) + '</p></div>' +
+                    '<span class="badge ' + (isOk ? "badge-ok" : isMut ? "badge-warn" : "") + '">' + esc(a.status_opname) + '</span>' +
+                  '</div>'
+                );
+              }).join("")
+            : '<div class="empty-state"><p>Tidak ada aset pada filter ini.</p></div>') +
+        '</div>';
     }
   }
 
@@ -2804,16 +2882,26 @@
     const u = state.usersList.find((x) => x.id === uid);
     if (!u) return;
     const isAdmin = state.user.peran === "super_admin";
+    const activeMods = Array.isArray(u.akses_modul) && u.akses_modul.length ? u.akses_modul : (ACCESS[u.peran] || []);
+    const aksesHtml = isAdmin
+      ? '<div class="field span2"><label>Hak Akses Modul (Kosong = Default Peran)</label><div class="akses-grid">' +
+          MENU_ITEMS.filter((m) => m[0] !== "profile").map((m) =>
+            '<label class="akses-item"><input type="checkbox" name="euAkses" value="' + esc(m[0]) + '"' + (activeMods.includes(m[0]) ? " checked" : "") + '><span>' + esc(m[1]) + '</span></label>'
+          ).join("") +
+        '</div></div>'
+      : '';
     openModal(
       "Edit Data & Akses Pegawai",
       u.email,
       '<form id="editUserAccessForm" data-id="' + esc(u.id) + '">' +
         '<div class="form-grid">' +
           '<div class="field span2"><label for="euNama">Nama Lengkap</label><input id="euNama" class="control" value="' + esc(u.nama || "") + '" required></div>' +
-          '<div class="field"><label for="euNip">NIP</label><input id="euNip" class="control" value="' + esc(u.nip || "") + '"></div>' +
+          '<div class="field"><label for="euNip">ID SIMETRI</label><input id="euNip" class="control mono" value="' + esc(u.id_simetri || u.nip || "") + '"></div>' +
           '<div class="field"><label for="euHp">Nomor HP</label><input id="euHp" class="control" value="' + esc(u.nomor_hp || "") + '"></div>' +
           '<div class="field"><label for="euJab">Jabatan</label><input id="euJab" class="control" value="' + esc(u.jabatan || "") + '"></div>' +
           '<div class="field"><label for="euUnit">Unit Kerja</label><input id="euUnit" class="control" value="' + esc(u.unit_kerja || "") + '"></div>' +
+          (isAdmin ? '<div class="field"><label for="euEmail">Email Akun</label><input id="euEmail" class="control" type="email" value="' + esc(u.email || "") + '"></div>' : '') +
+          (isAdmin ? '<div class="field"><label for="euPassword">Sandi Baru (Opsional)</label><input id="euPassword" class="control" type="password" minlength="8" placeholder="Kosongkan jika tetap"></div>' : '') +
           '<div class="field"><label for="euPeran">Peran</label><select id="euPeran" class="control">' +
             '<option value="petugas"' + (u.peran === "petugas" ? " selected" : "") + '>Petugas Lapangan</option>' +
             '<option value="teknisi_meep"' + (u.peran === "teknisi_meep" ? " selected" : "") + '>Teknisi MEEP</option>' +
@@ -2826,6 +2914,7 @@
             '<option value="menunggu"' + (u.status === "menunggu" ? " selected" : "") + '>Menunggu</option>' +
             '<option value="nonaktif"' + (u.status === "nonaktif" ? " selected" : "") + '>Nonaktif</option>' +
           '</select></div>' +
+          aksesHtml +
         '</div>' +
         '<div class="modal-foot"><button type="button" class="btn btn-soft" data-action="close-modal">Batal</button>' +
         '<button type="submit" class="btn btn-primary">Simpan Perubahan</button></div>' +
@@ -2836,6 +2925,10 @@
   async function handleEditUserAccessSubmit(e) {
     e.preventDefault();
     const uid = e.target.getAttribute("data-id");
+    const isAdmin = state.user.peran === "super_admin";
+    const checkedMods = isAdmin
+      ? Array.from(document.querySelectorAll('input[name="euAkses"]:checked')).map((c) => c.value).concat(["profile"])
+      : null;
     setLoading(true, "Menyimpan data petugas", "");
     try {
       const { error } = await state.sb.rpc("kelola_pegawai_simetri", {
@@ -2846,7 +2939,10 @@
         p_unit_kerja: $("euUnit").value.trim() || null,
         p_nomor_hp: $("euHp").value.trim() || null,
         p_peran: $("euPeran").value,
-        p_status: $("euStatus").value
+        p_status: $("euStatus").value,
+        p_akses_modul: checkedMods,
+        p_email: isAdmin && $("euEmail") ? $("euEmail").value.trim() : null,
+        p_password: isAdmin && $("euPassword") ? ($("euPassword").value || null) : null
       });
       if (error) throw error;
       closeModal();
@@ -3150,15 +3246,12 @@
         : '<div class="empty-state"><p>Belum ada foto.</p></div>';
 
       openModal(
-        "Foto Aset (Maks. 3 Foto)",
+        "Foto Aset (Multi-Upload)",
         kodeInv + " · Tersimpan: " + items.length + " foto",
         '<form id="uploadMediaForm" data-code="' + esc(kodeInv) + '" style="margin-bottom:14px;padding:12px;border:1px dashed var(--border-strong);border-radius:12px">' +
-          '<div class="form-grid">' +
-            '<div class="field"><label for="mediaFileInput">Pilih 1–3 Foto (Kompres Otomatis)</label><input id="mediaFileInput" class="control" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" multiple required></div>' +
-            '<div class="field"><label for="mediaKategori">Kategori</label><select id="mediaKategori" class="control"><option>Foto Utama</option><option>Label Barcode</option><option>Kondisi Fisik</option><option>Kerusakan</option></select></div>' +
-            '<div class="field span2"><label for="mediaKet">Keterangan</label><input id="mediaKet" class="control" placeholder="Tampak depan unit"></div>' +
-          '</div>' +
-          '<button type="submit" class="btn btn-primary btn-sm">Kompres &amp; Unggah</button>' +
+          '<div class="field"><label for="mediaFileInput">Pilih Beberapa Foto Sekaligus (Kompres Otomatis)</label><input id="mediaFileInput" class="control" type="file" accept="image/jpeg,image/png,image/webp" multiple required></div>' +
+          '<div id="mediaSelectedList"></div>' +
+          '<button type="submit" class="btn btn-primary btn-sm" style="margin-top:8px">Kompres &amp; Unggah Semua</button>' +
         '</form>' + gridHtml,
         '<button type="button" class="btn btn-soft" data-action="close-modal">Tutup</button>',
         true
@@ -3170,7 +3263,27 @@
     }
   }
 
-  function compressImage(file, maxDim, quality) {
+  function renderMediaSelectedPreview() {
+    const box = $("mediaSelectedList");
+    const inp = $("mediaFileInput");
+    if (!box || !inp) return;
+    const files = Array.from(inp.files || []).slice(0, 6);
+    const opts = ["Foto Utama", "Foto Barcode", "Tampak Depan", "Tampak Belakang", "Tampak Samping", "Kondisi Fisik", "Kerusakan", "Lainnya"];
+    box.innerHTML = files.map((f, i) => {
+      const url = URL.createObjectURL(f);
+      return (
+        '<div class="media-batch-row">' +
+          '<img src="' + url + '" alt="Preview ' + (i + 1) + '">' +
+          '<select class="control" data-media-kat="' + i + '">' +
+            opts.map((o, oi) => '<option value="' + o + '"' + (i === 0 && oi === 0 ? " selected" : i === 1 && oi === 1 ? " selected" : "") + '>' + o + '</option>').join("") +
+          '</select>' +
+          '<input class="control" data-media-ket="' + i + '" placeholder="Keterangan foto ' + (i + 1) + ' (opsional)">' +
+        '</div>'
+      );
+    }).join("");
+  }
+
+  function compressImage(file, maxDim = 1200, quality = 0.78) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => {
@@ -3187,7 +3300,7 @@
           ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h);
           canvas.toBlob((blob) => {
             if (!blob) return reject(new Error("Kompresi gagal."));
-            resolve({ blob, width: w, height: h, sizeKb: Math.round(blob.size / 1024) });
+            resolve({ blob, width: w, height: h, sizeKb: Math.round(blob.size / 1024), ext: "jpg", mime: "image/jpeg" });
           }, "image/jpeg", quality);
         };
         img.onerror = () => reject(new Error("Gambar invalid."));
@@ -3201,18 +3314,21 @@
   async function handleUploadMediaSubmit(e) {
     e.preventDefault();
     const kodeInv = e.target.getAttribute("data-code");
-    const files = Array.from($("mediaFileInput").files || []).slice(0, 3);
+    const files = Array.from($("mediaFileInput").files || []).slice(0, 6);
     if (!files.length) return;
 
     setLoading(true, "Mengompresi & mengunggah " + files.length + " foto", "");
     try {
       const { data: aset } = await state.sb.from("aset").select("id, foto_utama_path").eq("kode_inventaris", kodeInv).maybeSingle();
       const safeKode = kodeInv.replace(/[^a-zA-Z0-9-]/g, "");
-      const kategori = $("mediaKategori").value;
-      const ket = $("mediaKet").value.trim();
 
       let totalKb = 0;
       for (let i = 0; i < files.length; i++) {
+        const katEl = document.querySelector('[data-media-kat="' + i + '"]');
+        const ketEl = document.querySelector('[data-media-ket="' + i + '"]');
+        const kategori = katEl ? katEl.value : "Foto Utama";
+        const ket = ketEl ? ketEl.value.trim() : "";
+
         const compressed = await compressImage(files[i], 1200, 0.75);
         totalKb += compressed.sizeKb;
         const path = safeKode + "/" + Date.now() + "-" + makeUuid().slice(0, 6) + ".jpg";
@@ -3223,7 +3339,7 @@
         const isMain = (kategori === "Foto Utama" || (!aset?.foto_utama_path && i === 0));
         const { data: inserted, error: dbErr } = await state.sb.from("media_aset").insert({
           aset_id: aset ? aset.id : null, kode_inventaris: kodeInv, storage_path: path,
-          kategori, keterangan: ket,
+          kategori, keterangan: ket || kategori,
           ukuran_kb: compressed.sizeKb, lebar: compressed.width, tinggi: compressed.height,
           foto_utama: isMain,
           diunggah_oleh_id: state.user.id, diunggah_oleh_nama: state.user.nama
@@ -4323,6 +4439,7 @@
       else if (e.target.id === "logbookToInput") { state.logbookFilterPreset = ""; state.logbookFilterTo = e.target.value; render(false); }
       else if (e.target.id === "logbookCatSelect") { state.logbookCategory = e.target.value; render(false); }
       else if (e.target.id === "lkCamInput" || e.target.id === "lkGalInput") { addLkPhotosFromFiles(e.target.files); e.target.value = ""; }
+      else if (e.target.id === "mediaFileInput") { renderMediaSelectedPreview(); }
     });
 
     document.addEventListener("click", async (e) => {
