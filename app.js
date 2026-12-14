@@ -139,6 +139,7 @@
     profilePhotoUrl: "",
     deferredInstallPrompt: null,
     swWaiting: null,
+    mediaStaging: [],
     sideMenuQuery: "",
     notifications: [],
     unreadNotifCount: 0,
@@ -3245,13 +3246,19 @@
           ).join("") + '</div>'
         : '<div class="empty-state"><p>Belum ada foto.</p></div>';
 
+      state.mediaStaging = [];
       openModal(
-        "Foto Aset (Multi-Upload)",
+        "Foto Aset (Maks. 6 Foto)",
         kodeInv + " · Tersimpan: " + items.length + " foto",
-        '<form id="uploadMediaForm" data-code="' + esc(kodeInv) + '" style="margin-bottom:14px;padding:12px;border:1px dashed var(--border-strong);border-radius:12px">' +
-          '<div class="field"><label for="mediaFileInput">Pilih Beberapa Foto Sekaligus (Kompres Otomatis)</label><input id="mediaFileInput" class="control" type="file" accept="image/jpeg,image/png,image/webp" multiple required></div>' +
+        '<form id="uploadMediaForm" data-code="' + esc(kodeInv) + '" style="margin-bottom:14px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-subtle)">' +
+          '<div class="photo-picker-row">' +
+            '<label class="photo-picker-btn" for="mediaCamInput">' + ICONS.media + '<span>Ambil Foto (Kamera)</span></label>' +
+            '<label class="photo-picker-btn" for="mediaGalInput">' + ICONS.catalog + '<span>Pilih dari Galeri</span></label>' +
+          '</div>' +
+          '<input id="mediaCamInput" type="file" accept="image/*" capture="environment" class="hidden">' +
+          '<input id="mediaGalInput" type="file" accept="image/*" multiple class="hidden">' +
           '<div id="mediaSelectedList"></div>' +
-          '<button type="submit" class="btn btn-primary btn-sm" style="margin-top:8px">Kompres &amp; Unggah Semua</button>' +
+          '<button id="mediaUploadBtn" type="submit" class="btn btn-primary btn-block" style="margin-top:10px" disabled>Unggah Foto (<span id="mediaStageCount">0</span>)</button>' +
         '</form>' + gridHtml,
         '<button type="button" class="btn btn-soft" data-action="close-modal">Tutup</button>',
         true
@@ -3263,24 +3270,59 @@
     }
   }
 
+  async function addMediaStagingFiles(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    const room = 6 - state.mediaStaging.length;
+    if (room <= 0) return toast("Batas tercapai", "Maksimal 6 foto per unggahan.", "warn");
+    const picked = files.slice(0, room);
+    setLoading(true, "Mengompres " + picked.length + " foto", "Menyiapkan pratinjau...");
+    try {
+      const defaults = ["Foto Utama", "Foto Barcode", "Tampak Depan", "Tampak Belakang", "Tampak Samping", "Kondisi Fisik"];
+      for (const f of picked) {
+        const comp = await compressImage(f, 1200, 0.78);
+        const idx = state.mediaStaging.length;
+        state.mediaStaging.push({
+          blob: comp.blob,
+          previewUrl: URL.createObjectURL(comp.blob),
+          sizeKb: comp.sizeKb,
+          width: comp.width,
+          height: comp.height,
+          kategori: defaults[idx] || "Kondisi Fisik",
+          keterangan: ""
+        });
+      }
+      renderMediaSelectedPreview();
+    } catch (err) {
+      toast("Gagal kompres foto", err.message, "danger");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   function renderMediaSelectedPreview() {
     const box = $("mediaSelectedList");
-    const inp = $("mediaFileInput");
-    if (!box || !inp) return;
-    const files = Array.from(inp.files || []).slice(0, 6);
+    const cnt = $("mediaStageCount");
+    const btn = $("mediaUploadBtn");
+    if (cnt) cnt.textContent = String(state.mediaStaging.length);
+    if (btn) btn.disabled = state.mediaStaging.length === 0;
+    if (!box) return;
     const opts = ["Foto Utama", "Foto Barcode", "Tampak Depan", "Tampak Belakang", "Tampak Samping", "Kondisi Fisik", "Kerusakan", "Lainnya"];
-    box.innerHTML = files.map((f, i) => {
-      const url = URL.createObjectURL(f);
-      return (
-        '<div class="media-batch-row">' +
-          '<img src="' + url + '" alt="Preview ' + (i + 1) + '">' +
+    box.innerHTML = state.mediaStaging.map((item, i) =>
+      '<div class="media-batch-row">' +
+        '<div style="position:relative">' +
+          '<img src="' + item.previewUrl + '" alt="Preview ' + (i + 1) + '">' +
+          '<span class="badge badge-ok" style="position:absolute;bottom:2px;left:2px;font-size:9px;padding:1px 4px">' + item.sizeKb + ' KB</span>' +
+        '</div>' +
+        '<div style="display:grid;gap:6px;flex:1">' +
           '<select class="control" data-media-kat="' + i + '">' +
-            opts.map((o, oi) => '<option value="' + o + '"' + (i === 0 && oi === 0 ? " selected" : i === 1 && oi === 1 ? " selected" : "") + '>' + o + '</option>').join("") +
+            opts.map((o) => '<option value="' + o + '"' + (item.kategori === o ? " selected" : "") + '>' + o + '</option>').join("") +
           '</select>' +
-          '<input class="control" data-media-ket="' + i + '" placeholder="Keterangan foto ' + (i + 1) + ' (opsional)">' +
-        '</div>'
-      );
-    }).join("");
+          '<input class="control" data-media-ket="' + i + '" value="' + esc(item.keterangan) + '" placeholder="Keterangan foto ' + (i + 1) + ' (opsional)">' +
+        '</div>' +
+        '<button type="button" class="btn btn-soft btn-sm" data-action="media-stage-del" data-idx="' + i + '" aria-label="Hapus">&times;</button>' +
+      '</div>'
+    ).join("");
   }
 
   function compressImage(file, maxDim = 1200, quality = 0.78) {
@@ -3314,33 +3356,28 @@
   async function handleUploadMediaSubmit(e) {
     e.preventDefault();
     const kodeInv = e.target.getAttribute("data-code");
-    const files = Array.from($("mediaFileInput").files || []).slice(0, 6);
-    if (!files.length) return;
+    const staged = state.mediaStaging || [];
+    if (!staged.length) return toast("Belum ada foto", "Ambil dari kamera atau pilih dari galeri.", "warn");
 
-    setLoading(true, "Mengompresi & mengunggah " + files.length + " foto", "");
+    setLoading(true, "Mengunggah " + staged.length + " foto", "");
     try {
       const { data: aset } = await state.sb.from("aset").select("id, foto_utama_path").eq("kode_inventaris", kodeInv).maybeSingle();
       const safeKode = kodeInv.replace(/[^a-zA-Z0-9-]/g, "");
 
       let totalKb = 0;
-      for (let i = 0; i < files.length; i++) {
-        const katEl = document.querySelector('[data-media-kat="' + i + '"]');
-        const ketEl = document.querySelector('[data-media-ket="' + i + '"]');
-        const kategori = katEl ? katEl.value : "Foto Utama";
-        const ket = ketEl ? ketEl.value.trim() : "";
-
-        const compressed = await compressImage(files[i], 1200, 0.75);
-        totalKb += compressed.sizeKb;
+      for (let i = 0; i < staged.length; i++) {
+        const item = staged[i];
+        totalKb += item.sizeKb;
         const path = safeKode + "/" + Date.now() + "-" + makeUuid().slice(0, 6) + ".jpg";
 
-        const { error: upErr } = await state.sb.storage.from("media-aset").upload(path, compressed.blob, { contentType: "image/jpeg", upsert: false });
+        const { error: upErr } = await state.sb.storage.from("media-aset").upload(path, item.blob, { contentType: "image/jpeg", upsert: false });
         if (upErr) throw upErr;
 
-        const isMain = (kategori === "Foto Utama" || (!aset?.foto_utama_path && i === 0));
+        const isMain = (item.kategori === "Foto Utama" || (!aset?.foto_utama_path && i === 0));
         const { data: inserted, error: dbErr } = await state.sb.from("media_aset").insert({
           aset_id: aset ? aset.id : null, kode_inventaris: kodeInv, storage_path: path,
-          kategori, keterangan: ket || kategori,
-          ukuran_kb: compressed.sizeKb, lebar: compressed.width, tinggi: compressed.height,
+          kategori: item.kategori, keterangan: item.keterangan || item.kategori,
+          ukuran_kb: item.sizeKb, lebar: item.width, tinggi: item.height,
           foto_utama: isMain,
           diunggah_oleh_id: state.user.id, diunggah_oleh_nama: state.user.nama
         }).select().single();
@@ -3351,7 +3388,8 @@
         }
       }
 
-      toast(files.length + " foto tersimpan", totalKb + " KB total", "ok");
+      state.mediaStaging = [];
+      toast(staged.length + " foto tersimpan", totalKb + " KB total", "ok");
       await loadSummary();
       await openMediaAssetModal(kodeInv);
     } catch (err) {
@@ -4418,6 +4456,10 @@
         const idx = Number(e.target.getAttribute("data-biaya-rp"));
         if (state.lkDraftBiaya[idx]) state.lkDraftBiaya[idx].jumlah_rp = Number(val || 0);
       }
+      else if (e.target.hasAttribute("data-media-ket")) {
+        const idx = Number(e.target.getAttribute("data-media-ket"));
+        if (state.mediaStaging[idx]) state.mediaStaging[idx].keterangan = val;
+      }
     });
 
     document.addEventListener("change", (e) => {
@@ -4439,7 +4481,11 @@
       else if (e.target.id === "logbookToInput") { state.logbookFilterPreset = ""; state.logbookFilterTo = e.target.value; render(false); }
       else if (e.target.id === "logbookCatSelect") { state.logbookCategory = e.target.value; render(false); }
       else if (e.target.id === "lkCamInput" || e.target.id === "lkGalInput") { addLkPhotosFromFiles(e.target.files); e.target.value = ""; }
-      else if (e.target.id === "mediaFileInput") { renderMediaSelectedPreview(); }
+      else if (e.target.id === "mediaCamInput" || e.target.id === "mediaGalInput") { addMediaStagingFiles(e.target.files); e.target.value = ""; }
+      else if (e.target.hasAttribute("data-media-kat")) {
+        const idx = Number(e.target.getAttribute("data-media-kat"));
+        if (state.mediaStaging[idx]) state.mediaStaging[idx].kategori = e.target.value;
+      }
     });
 
     document.addEventListener("click", async (e) => {
@@ -4559,6 +4605,7 @@
       if (action === "edit-laporan") return openLaporanKerjaModal(target.getAttribute("data-id"));
       if (action === "open-review-laporan") return openReviewLaporanModal(target.getAttribute("data-id"));
       if (action === "lk-del-photo") { state.lkDraftPhotos.splice(Number(target.getAttribute("data-idx")), 1); return renderLkPhotoPreview(); }
+      if (action === "media-stage-del") { state.mediaStaging.splice(Number(target.getAttribute("data-idx")), 1); return renderMediaSelectedPreview(); }
       if (action === "lk-add-biaya") { state.lkDraftBiaya.push({ uraian: "", jumlah_rp: "" }); return renderLkBiayaList(); }
       if (action === "lk-del-biaya") { state.lkDraftBiaya.splice(Number(target.getAttribute("data-idx")), 1); return renderLkBiayaList(); }
       if (action === "open-new-meep-point") return openMeepPointModal(null);
