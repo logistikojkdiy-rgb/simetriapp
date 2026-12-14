@@ -1426,21 +1426,30 @@
   function viewActivity() {
     const queue = getOfflineQueue();
     const isReviewer = state.user.peran === "super_admin" || state.user.peran === "supervisor";
+    const filterSt = state.issueStatusFilter || "";
+    const pendingCount = state.issues.filter((x) => x.status === "diajukan").length;
+    const filteredIssues = state.issues.filter((x) => !filterSt || x.status === filterSt);
+
+    const roomMoveText = (x) => {
+      const asal = x.kode_ruangan_asal || "-";
+      const tujuan = x.kode_ruangan_tujuan || "";
+      return tujuan && tujuan !== asal ? (asal + " -> " + tujuan) : (tujuan || asal);
+    };
 
     const desktopTable =
       '<div class="desktop-only-table table-wrap"><table class="table">' +
-        '<thead><tr><th>Jenis</th><th>Aset</th><th>Ruangan</th><th>Pengaju</th><th>Status</th><th>Aksi</th></tr></thead>' +
+        '<thead><tr><th>Jenis</th><th>Aset</th><th>Perpindahan / Ruangan</th><th>Pengaju</th><th>Status</th><th>Aksi</th></tr></thead>' +
         '<tbody>' +
-          (state.issues.length
-            ? state.issues.map((x) => {
+          (filteredIssues.length
+            ? filteredIssues.map((x) => {
                 const badgeCls = x.status === "disetujui" ? "badge-ok" : x.status === "ditolak" ? "badge-danger" : "badge-warn";
                 return (
                   '<tr>' +
                     '<td><strong>' + esc(x.jenis) + '</strong><br><span style="font-size:11px;color:var(--ink-muted)">' + esc(localDateWib(x.waktu_diajukan)) + '</span></td>' +
                     '<td>' + esc(x.nama_aset) + '<br><span style="font-size:11px;color:var(--ink-muted)">' + esc(x.kode_inventaris || "-") + '</span></td>' +
-                    '<td>' + esc(x.kode_ruangan_tujuan || x.kode_ruangan_asal || "-") + '</td>' +
+                    '<td><strong>' + esc(roomMoveText(x)) + '</strong>' + (x.catatan ? '<br><span style="font-size:11px;color:var(--ink-muted)">' + esc(x.catatan) + '</span>' : '') + '</td>' +
                     '<td>' + esc(x.diajukan_oleh_nama) + '</td>' +
-                    '<td><span class="badge ' + badgeCls + '">' + esc(x.status) + '</span></td>' +
+                    '<td><span class="badge ' + badgeCls + '">' + esc(x.status) + '</span>' + (x.catatan_validator ? '<br><span style="font-size:11px;color:var(--ink-muted)">' + esc(x.catatan_validator) + '</span>' : '') + '</td>' +
                     '<td>' +
                       '<div class="row-actions">' +
                         (isReviewer && x.status === "diajukan"
@@ -1453,22 +1462,23 @@
                   '</tr>'
                 );
               }).join("")
-            : '<tr><td colspan="6" class="empty-state">Belum ada pengajuan.</td></tr>') +
+            : '<tr><td colspan="6" class="empty-state">Tidak ada pengajuan pada filter ini.</td></tr>') +
         '</tbody></table></div>';
 
     const mobileCards =
       '<div class="mobile-card-list">' +
-        (state.issues.length
-          ? state.issues.map((x) => {
+        (filteredIssues.length
+          ? filteredIssues.map((x) => {
               const badgeCls = x.status === "disetujui" ? "badge-ok" : x.status === "ditolak" ? "badge-danger" : "badge-warn";
               return (
                 '<div class="m-card">' +
                   '<div class="m-card-top">' +
                     '<div><p class="m-card-title">' + esc(x.jenis) + ' · ' + esc(x.nama_aset) + '</p>' +
-                    '<p class="m-card-sub">' + esc(x.kode_inventaris || "-") + ' · Ruang ' + esc(x.kode_ruangan_tujuan || x.kode_ruangan_asal || "-") + '</p></div>' +
+                    '<p class="m-card-sub">' + esc(x.kode_inventaris || "-") + ' · ' + esc(roomMoveText(x)) + '</p></div>' +
                     '<span class="badge ' + badgeCls + '">' + esc(x.status) + '</span>' +
                   '</div>' +
-                  '<p class="m-card-sub">Oleh: ' + esc(x.diajukan_oleh_nama) + ' · ' + esc(localDateWib(x.waktu_diajukan)) + '</p>' +
+                  '<p class="m-card-sub">Oleh: ' + esc(x.diajukan_oleh_nama) + ' · ' + esc(localDateWib(x.waktu_diajukan)) + (x.catatan ? ' · ' + esc(x.catatan) : '') + '</p>' +
+                  (x.divalidasi_oleh_nama ? '<p class="m-card-sub">Validator: <strong>' + esc(x.divalidasi_oleh_nama) + '</strong>' + (x.catatan_validator ? ' (' + esc(x.catatan_validator) + ')' : '') + '</p>' : '') +
                   (isReviewer
                     ? '<div class="row-actions">' +
                         (x.status === "diajukan"
@@ -1481,7 +1491,7 @@
                 '</div>'
               );
             }).join("")
-          : '<div class="card empty-state"><p>Belum ada pengajuan.</p></div>') +
+          : '<div class="card empty-state"><p>Tidak ada pengajuan pada filter ini.</p></div>') +
       '</div>';
 
     return (
@@ -1492,11 +1502,17 @@
         '</div>' +
       '</div>' +
       '<div class="section-head">' +
-        '<div><h2>Daftar Pengajuan</h2></div>' +
+        '<div><h2>Daftar Pengajuan &amp; Mutasi Aset</h2><p>' + pendingCount + ' menunggu persetujuan</p></div>' +
         '<div class="row-actions">' +
+          '<button type="button" class="btn btn-outline btn-sm" data-action="open-move-form" data-code="" data-room="">Pindah Ruang</button>' +
           '<button type="button" class="btn btn-primary btn-sm" data-action="open-issue-form" data-code="">Lapor Kendala</button>' +
           '<button type="button" class="btn btn-outline btn-sm" data-action="open-new-asset" data-room="">+ Aset Baru</button>' +
         '</div>' +
+      '</div>' +
+      '<div class="pill-rail" style="margin-bottom:12px">' +
+        [["", "Semua (" + state.issues.length + ")"], ["diajukan", "Menunggu (" + pendingCount + ")"], ["disetujui", "Disetujui"], ["ditolak", "Ditolak"]].map((f) =>
+          '<button type="button" class="chip-btn' + (filterSt === f[0] ? " active" : "") + '" data-action="issue-filter" data-val="' + f[0] + '">' + f[1] + '</button>'
+        ).join("") +
       '</div>' +
       desktopTable + mobileCards
     );
@@ -3133,6 +3149,9 @@
         '<div class="row-actions">' +
           (found
             ? '<button type="button" class="btn ' + (noPhoto ? "btn-primary" : "btn-outline") + ' btn-sm" data-action="open-media-asset" data-code="' + esc(res.aset.kode_inventaris) + '">' + (noPhoto ? "Tambah Foto (1–3)" : "Foto") + '</button>' +
+              (res.status_validasi === "Mutasi" && state.activeSession
+                ? '<button type="button" class="btn btn-primary btn-sm" data-action="open-move-form" data-code="' + esc(res.aset.kode_inventaris) + '" data-room="' + esc(state.activeSession.kode_ruangan) + '">Ajukan Pindah</button>'
+                : '') +
               '<button type="button" class="btn btn-warn btn-sm" data-action="open-issue-form" data-code="' + esc(res.aset.kode_inventaris) + '">Kendala</button>' +
               (state.scanMode === "bebas" ? '<button type="button" class="btn btn-soft btn-sm" data-action="start-scan-room" data-code="' + esc(res.aset.kode_ruangan) + '">Kunci Ruang</button>' : '')
             : '<button type="button" class="btn btn-primary btn-sm" data-action="open-new-asset" data-room="" data-code="' + esc(rawCode) + '">Daftar Aset Baru</button>') +
@@ -3584,18 +3603,22 @@
     ).join("");
   }
 
-  function openIssueModal(kodeInv) {
-    const roomOpts = state.rooms.map((r) => '<option value="' + esc(r.kode) + '">' + esc(r.nama) + '</option>').join("");
+  function openIssueModal(kodeInv, presetJenis, presetRoom) {
+    const jenisOpts = ["Aset Rusak", "Perpindahan Aset", "Aset Tidak Ditemukan", "Koreksi Data", "Penghapusan"];
+    const chosenJenis = presetJenis || "Aset Rusak";
+    const roomOpts = state.rooms.map((r) => '<option value="' + esc(r.kode) + '"' + (presetRoom && r.kode === presetRoom ? " selected" : "") + '>' + esc(r.nama) + '</option>').join("");
     openModal(
-      "Lapor Kendala / Mutasi",
-      "",
+      chosenJenis === "Perpindahan Aset" ? "Ajukan Perpindahan Ruangan Aset" : "Lapor Kendala / Mutasi",
+      chosenJenis === "Perpindahan Aset" ? "Setelah disetujui Supervisor/Admin, aset dan DBR ruangan otomatis berpindah." : "",
       '<form id="issueForm">' +
         '<div class="form-grid">' +
-          '<div class="field"><label for="issJenis">Jenis</label><select id="issJenis" class="control"><option>Aset Rusak</option><option>Perpindahan Aset</option><option>Aset Tidak Ditemukan</option><option>Koreksi Data</option><option>Penghapusan</option></select></div>' +
+          '<div class="field"><label for="issJenis">Jenis</label><select id="issJenis" class="control">' +
+            jenisOpts.map((j) => '<option' + (j === chosenJenis ? " selected" : "") + '>' + j + '</option>').join("") +
+          '</select></div>' +
           '<div class="field"><label for="issKode">Kode Inventaris</label><input id="issKode" class="control" value="' + esc(kodeInv || "") + '" required></div>' +
           '<div class="field"><label for="issRuang">Ruang Tujuan (jika pindah)</label><select id="issRuang" class="control"><option value="">-- Tetap --</option>' + roomOpts + '</select></div>' +
           '<div class="field"><label for="issKondisi">Kondisi</label><select id="issKondisi" class="control"><option>Baik</option><option>Rusak Ringan</option><option>Rusak Berat</option><option>Tidak Ditemukan</option></select></div>' +
-          '<div class="field span2"><label for="issCatatan">Catatan</label><textarea id="issCatatan" class="control" required placeholder="Jelaskan temuan..."></textarea></div>' +
+          '<div class="field span2"><label for="issCatatan">Catatan</label><textarea id="issCatatan" class="control" required placeholder="Jelaskan alasan perpindahan / temuan..."></textarea></div>' +
         '</div>' +
         '<div class="modal-foot"><button type="button" class="btn btn-soft" data-action="close-modal">Batal</button>' +
         '<button type="submit" class="btn btn-primary">Kirim</button></div>' +
@@ -3605,18 +3628,22 @@
 
   async function handleIssueSubmit(e) {
     e.preventDefault();
+    const kode = $("issKode").value.trim();
+    const jenis = $("issJenis").value;
+    const tujuan = $("issRuang").value;
+    const catatan = $("issCatatan").value.trim();
+    if (jenis === "Perpindahan Aset" && !tujuan) {
+      return toast("Ruang tujuan wajib", "Pilih Ruang Tujuan untuk pengajuan perpindahan aset.", "warn");
+    }
     setLoading(true, "Mengirim pengajuan", "");
     try {
-      const kode = $("issKode").value.trim();
       const { data: aset } = await state.sb.from("aset").select("id, nama_aset, kode_ruangan").eq("kode_inventaris", kode).maybeSingle();
-      const jenis = $("issJenis").value;
-      const catatan = $("issCatatan").value.trim();
 
       const { error } = await state.sb.from("pengajuan").insert({
         jenis, aset_id: aset ? aset.id : null, kode_inventaris: kode,
         nama_aset: aset ? aset.nama_aset : "Aset " + kode,
         kode_ruangan_asal: aset ? aset.kode_ruangan : "",
-        kode_ruangan_tujuan: $("issRuang").value,
+        kode_ruangan_tujuan: tujuan,
         kondisi_aktual: $("issKondisi").value,
         catatan, diajukan_oleh_id: state.user.id, diajukan_oleh_nama: state.user.nama
       });
@@ -3624,11 +3651,11 @@
 
       await notifyAdminSupervisor(
         "Pengajuan Baru: " + jenis,
-        (aset ? aset.nama_aset : kode) + " - " + catatan
+        (aset ? aset.nama_aset : kode) + (tujuan ? " -> Ruang " + tujuan : "") + " - " + catatan
       );
 
       closeModal();
-      toast("Pengajuan terkirim", "", "ok");
+      toast("Pengajuan terkirim", "Menunggu persetujuan Supervisor atau Admin di menu Aktivitas.", "ok");
       await loadIssues();
       await loadSummary();
     } catch (err) {
@@ -3690,15 +3717,64 @@
     }
   }
 
-  async function validateIssue(id, decision) {
-    setLoading(true, "Memvalidasi", "");
+  function openValidateIssueModal(id, decision) {
+    const req = (state.issues || []).find((x) => String(x.id) === String(id));
+    if (!req) return;
+    const isApprove = decision === "disetujui";
+    const moveInfo = req.kode_ruangan_tujuan && req.kode_ruangan_tujuan !== req.kode_ruangan_asal
+      ? (req.kode_ruangan_asal || "-") + " -> " + req.kode_ruangan_tujuan
+      : (req.kode_ruangan_tujuan || req.kode_ruangan_asal || "-");
+    openModal(
+      isApprove ? "Konfirmasi Persetujuan Pengajuan" : "Konfirmasi Penolakan Pengajuan",
+      req.jenis + " · " + req.nama_aset,
+      '<form id="validateIssueForm" data-id="' + esc(id) + '" data-decision="' + esc(decision) + '">' +
+        '<div class="m-card" style="margin-bottom:12px">' +
+          '<p class="m-card-title">' + esc(req.nama_aset) + ' (' + esc(req.kode_inventaris || "-") + ')</p>' +
+          '<p class="m-card-sub">Ruangan: <strong>' + esc(moveInfo) + '</strong> · Pengaju: ' + esc(req.diajukan_oleh_nama) + '</p>' +
+          (req.catatan ? '<p class="m-card-sub">Catatan: ' + esc(req.catatan) + '</p>' : '') +
+        '</div>' +
+        (isApprove && req.jenis === "Perpindahan Aset"
+          ? '<p style="font-size:12px;color:var(--ok);margin:0 0 10px">Menyetujui akan langsung memindahkan aset dan memperbarui DBR ruangan asal &amp; tujuan.</p>'
+          : '') +
+        '<div class="field"><label for="viCatatan">' + (isApprove ? "Catatan Validator (Opsional)" : "Alasan Penolakan (Wajib)") + '</label>' +
+          '<textarea id="viCatatan" class="control"' + (isApprove ? "" : " required") + ' placeholder="' + (isApprove ? "Catatan persetujuan..." : "Jelaskan alasan penolakan...") + '"></textarea>' +
+        '</div>' +
+        '<div class="modal-foot">' +
+          '<button type="button" class="btn btn-soft" data-action="close-modal">Batal</button>' +
+          '<button type="submit" class="btn ' + (isApprove ? "btn-ok" : "btn-danger") + '">' + (isApprove ? "Setujui &amp; Perbarui Aset" : "Tolak Pengajuan") + '</button>' +
+        '</div>' +
+      '</form>'
+    );
+  }
+
+  async function handleValidateIssueSubmit(e) {
+    e.preventDefault();
+    const id = e.target.getAttribute("data-id");
+    const decision = e.target.getAttribute("data-decision");
+    const req = (state.issues || []).find((x) => String(x.id) === String(id));
+    const catatan = ($("viCatatan").value || "").trim() || ("Divalidasi oleh " + state.user.nama);
+    if (decision === "ditolak" && !($("viCatatan").value || "").trim()) {
+      return toast("Alasan wajib diisi", "Masukkan alasan penolakan.", "warn");
+    }
+    setLoading(true, "Memvalidasi & menyinkronkan DBR", "");
     try {
       const { error } = await state.sb.rpc("validasi_pengajuan_simetri", {
-        p_pengajuan_id: id, p_status: decision, p_catatan_validator: "Divalidasi via SIMETRI"
+        p_pengajuan_id: id, p_status: decision, p_catatan_validator: catatan
       });
       if (error) throw error;
-      toast("Status: " + decision, "", "ok");
-      await Promise.allSettled([loadIssues(), loadSummary(), loadRooms()]);
+      closeModal();
+
+      const tasks = [loadIssues(), loadSummary(), loadRooms()];
+      if (req && req.kode_ruangan_asal) tasks.push(loadRoomAssets(req.kode_ruangan_asal));
+      if (req && req.kode_ruangan_tujuan && req.kode_ruangan_tujuan !== req.kode_ruangan_asal) {
+        tasks.push(loadRoomAssets(req.kode_ruangan_tujuan));
+      }
+      await Promise.allSettled(tasks);
+      if (state.dbrActiveRoom) {
+        state.dbrAssets = state.roomAssets[state.dbrActiveRoom] || await loadRoomAssets(state.dbrActiveRoom);
+      }
+      render(false);
+      toast("Pengajuan " + decision, decision === "disetujui" ? "Data aset & DBR ruangan telah diperbarui." : "", decision === "disetujui" ? "ok" : "warn");
     } catch (err) {
       toast("Gagal", err.message, "danger");
     } finally {
@@ -5861,6 +5937,7 @@
       }
       else if (id === "globalSearchForm") handleGlobalSearchSubmit(e);
       else if (id === "issueForm") handleIssueSubmit(e);
+      else if (id === "validateIssueForm") handleValidateIssueSubmit(e);
       else if (id === "newAssetForm") handleNewAssetSubmit(e);
       else if (id === "uploadMediaForm") handleUploadMediaSubmit(e);
       else if (id === "editRoomForm") handleEditRoomSubmit(e);
@@ -6032,8 +6109,10 @@
       if (action === "finish-session") return updateSessionStatus("selesai");
       if (action === "set-scan-filter") { state.scanFilter = target.getAttribute("data-filter") || "all"; render(); return; }
       if (action === "open-issue-form") return openIssueModal(target.getAttribute("data-code"));
+      if (action === "open-move-form") return openIssueModal(target.getAttribute("data-code"), "Perpindahan Aset", target.getAttribute("data-room") || "");
+      if (action === "issue-filter") { state.issueStatusFilter = target.getAttribute("data-val") || ""; return render(false); }
       if (action === "open-new-asset") return openNewAssetModal(target.getAttribute("data-room"), target.getAttribute("data-code"));
-      if (action === "validate-issue") return validateIssue(target.getAttribute("data-id"), target.getAttribute("data-decision"));
+      if (action === "validate-issue") return openValidateIssueModal(target.getAttribute("data-id"), target.getAttribute("data-decision"));
       if (action === "open-media-asset") return openMediaAssetModal(target.getAttribute("data-code"));
       if (action === "open-category-assets") return openCategoryAssetsModal(target.getAttribute("data-cat"));
       if (action === "set-main-photo") {
