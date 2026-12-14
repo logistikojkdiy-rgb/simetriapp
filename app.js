@@ -1368,15 +1368,17 @@
             (!scanner.active ? '<div class="camera-placeholder" id="cameraPlaceholder"><p>Ketuk Kamera untuk mulai memindai QR / Barcode.</p></div>' : '') +
           '</div>' +
           '<div class="scan-controls-grid">' +
-            '<button type="button" class="btn btn-primary btn-sm" data-action="toggle-camera">' + (scanner.active ? "Stop" : "Kamera") + '</button>' +
+            '<button id="scanToggleBtn" type="button" class="btn btn-primary btn-sm" data-action="toggle-camera">' + (scanner.active ? "Stop" : "Kamera") + '</button>' +
             '<button type="button" class="btn btn-outline btn-sm" data-action="switch-camera">Lensa</button>' +
             '<button type="button" class="btn btn-outline btn-sm" data-action="toggle-torch">Senter</button>' +
             '<button type="button" class="btn btn-outline btn-sm" data-action="refocus-camera">Fokus</button>' +
             '<button type="button" class="btn btn-soft btn-sm" data-action="open-manual-scan">Manual</button>' +
           '</div>' +
+          '<div id="scanZoomWrap">' +
           (scanner.active && scanner.hasZoom
             ? '<div class="scan-zoom-row"><span>Zoom</span><input id="scanZoomSlider" type="range" min="1" max="' + scanner.maxZoom + '" step="0.1" value="' + scanner.zoom + '"><strong id="scanZoomVal">' + Number(scanner.zoom).toFixed(1) + 'x</strong></div>'
             : '') +
+          '</div>' +
           '<div class="section-head" style="margin-top:16px"><h2>Hasil Terbaru</h2><button type="button" class="btn btn-soft btn-sm" data-action="sync-offline">Sinkron</button></div>' +
           '<div id="scanRecentBox">' +
           (state.recentScans.length
@@ -2800,7 +2802,21 @@
       if (caps && Array.isArray(caps.focusMode) && caps.focusMode.includes("continuous")) {
         await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
       }
+      await track.applyConstraints({ width: { ideal: 1280 }, height: { ideal: 720 } }).catch(() => {});
     } catch (_) {}
+  }
+
+  function updateScannerControlsDom() {
+    const btn = $("scanToggleBtn");
+    if (btn) btn.textContent = scanner.active ? "Stop" : "Kamera";
+    const ph = $("cameraPlaceholder");
+    if (ph) ph.classList.toggle("hidden", scanner.active);
+    const zw = $("scanZoomWrap");
+    if (zw) {
+      zw.innerHTML = scanner.active && scanner.hasZoom
+        ? '<div class="scan-zoom-row"><span>Zoom</span><input id="scanZoomSlider" type="range" min="1" max="' + scanner.maxZoom + '" step="0.1" value="' + scanner.zoom + '"><strong id="scanZoomVal">' + Number(scanner.zoom).toFixed(1) + 'x</strong></div>'
+        : '';
+    }
   }
 
   async function refocusCamera() {
@@ -2835,7 +2851,7 @@
   async function toggleCamera() {
     if (scanner.active) {
       await stopScanner();
-      render();
+      updateScannerControlsDom();
       return;
     }
     if (!window.Html5Qrcode) return toast("Kamera belum siap", "Muat ulang halaman.", "warn");
@@ -2860,22 +2876,41 @@
 
       scanner.instance = new window.Html5Qrcode("qrReader", { experimentalFeatures: { useBarCodeDetectorIfSupported: true } });
       const scanCfg = { fps: 12, qrbox: { width: 230, height: 175 }, aspectRatio: 1.333, disableFlip: false };
-      const hdTarget = chosenId
-        ? { deviceId: { exact: chosenId }, width: { ideal: 1280 }, height: { ideal: 720 }, focusMode: "continuous" }
-        : { facingMode: scanner.facingMode, width: { ideal: 1280 }, height: { ideal: 720 }, focusMode: "continuous" };
+      const targets = [];
+      if (chosenId) targets.push(chosenId);
+      targets.push({ facingMode: scanner.facingMode });
+      targets.push({ facingMode: scanner.facingMode === "environment" ? "user" : "environment" });
 
-      try {
-        await scanner.instance.start(hdTarget, scanCfg, (decodedText) => handleDecodedBarcode(decodedText, "Kamera"), () => {});
-      } catch (_) {
-        // Fallback ringan untuk perangkat entry-level yang menolak constraint HD/deviceId
-        await scanner.instance.start({ facingMode: scanner.facingMode }, { fps: 10, qrbox: { width: 210, height: 165 } }, (decodedText) => handleDecodedBarcode(decodedText, "Kamera"), () => {});
+      let started = false;
+      let lastErr = null;
+      for (let i = 0; i < targets.length; i++) {
+        try {
+          await scanner.instance.start(targets[i], scanCfg, (decodedText) => handleDecodedBarcode(decodedText, "Kamera"), () => {});
+          started = true;
+          break;
+        } catch (err) {
+          lastErr = err;
+        }
       }
+      if (!started) throw lastErr || new Error("Kamera tidak tersedia.");
+
       scanner.active = true;
       await syncCameraCapabilities();
-      render(false);
-    } catch (_) {
+      updateScannerControlsDom();
+      if ((!scanner.cameras || !scanner.cameras.length) && window.Html5Qrcode.getCameras) {
+        window.Html5Qrcode.getCameras().then((cams) => {
+          if (Array.isArray(cams) && cams.length) scanner.cameras = cams;
+        }).catch(() => {});
+      }
+    } catch (err) {
       scanner.active = false;
-      toast("Kamera ditolak", "Pastikan akses HTTPS dan izin kamera aktif.", "danger");
+      updateScannerControlsDom();
+      const msg = String(err && (err.name || err.message || err) || "");
+      let desc = "Pastikan akses HTTPS dan izin kamera aktif.";
+      if (/NotAllowed|Permission|denied/i.test(msg)) desc = "Izin kamera ditolak browser. Aktifkan izin kamera pada ikon gembok/pengaturan situs.";
+      else if (/NotFound|Requested device not found/i.test(msg)) desc = "Perangkat kamera tidak ditemukan.";
+      else if (/NotReadable|TrackStartError|in use/i.test(msg)) desc = "Kamera sedang digunakan aplikasi atau tab lain.";
+      toast("Kamera gagal aktif", desc, "danger");
     }
   }
 
@@ -4137,12 +4172,11 @@
       '<button type="button" class="btn btn-soft" data-action="close-modal">Tutup</button>'
     );
     if (!window.Html5Qrcode) return;
-    let camTarget = { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 }, focusMode: "continuous" };
+    let bestId = null;
     try {
       if (window.Html5Qrcode.getCameras) {
         const cams = await window.Html5Qrcode.getCameras();
-        const bestId = pickBestCameraId(cams);
-        if (bestId) camTarget = { deviceId: { exact: bestId }, width: { ideal: 1280 }, height: { ideal: 720 }, focusMode: "continuous" };
+        bestId = pickBestCameraId(cams);
       }
     } catch (_) {}
     const qr = new window.Html5Qrcode("meepQrReaderBox", { experimentalFeatures: { useBarCodeDetectorIfSupported: true } });
@@ -4161,9 +4195,28 @@
       render(false);
       toast("Titik ditemukan", found.nama_unit, "ok");
     };
-    qr.start(camTarget, { fps: 12, qrbox: 220 }, onOk, () => {}).catch(() => {
-      qr.start({ facingMode: "environment" }, { fps: 10, qrbox: 210 }, onOk, () => {}).catch(() => {});
-    });
+    const targets = [];
+    if (bestId) targets.push(bestId);
+    targets.push({ facingMode: "environment" });
+    targets.push({ facingMode: "user" });
+    (async () => {
+      for (let i = 0; i < targets.length; i++) {
+        try {
+          await qr.start(targets[i], { fps: 12, qrbox: 220 }, onOk, () => {});
+          const video = document.querySelector("#meepQrReaderBox video");
+          const track = video && video.srcObject && video.srcObject.getVideoTracks ? video.srcObject.getVideoTracks()[0] : null;
+          if (track && track.applyConstraints) {
+            const caps = track.getCapabilities ? track.getCapabilities() : {};
+            if (caps && Array.isArray(caps.focusMode) && caps.focusMode.includes("continuous")) {
+              track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
+            }
+            track.applyConstraints({ width: { ideal: 1280 }, height: { ideal: 720 } }).catch(() => {});
+          }
+          return;
+        } catch (_) {}
+      }
+      toast("Kamera gagal aktif", "Pastikan izin kamera aktif pada browser/HP.", "danger");
+    })();
   }
 
   function openMeepQrGeneratorModal() {
