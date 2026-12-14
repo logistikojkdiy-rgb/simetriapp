@@ -1,5 +1,5 @@
 // SIMETRI - Service Worker (Network-first App Shell + Update Prompt Support)
-const CACHE_NAME = "simetri-v1-shell-19";
+const CACHE_NAME = "simetri-v1-shell-20";
 const SHELL_FILES = [
   "./",
   "./index.html",
