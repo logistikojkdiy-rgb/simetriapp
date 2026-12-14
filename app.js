@@ -210,6 +210,15 @@
     return '"' + s.replace(/"/g, '""') + '"';
   }
 
+  function toLocalIso(d) {
+    try {
+      return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" }).format(d ? new Date(d) : new Date());
+    } catch (_) {
+      const now = d ? new Date(d) : new Date();
+      return now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0");
+    }
+  }
+
   function makeUuid() {
     if (window.crypto && typeof window.crypto.randomUUID === "function") return window.crypto.randomUUID();
     return "sim-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
