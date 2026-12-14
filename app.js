@@ -174,6 +174,7 @@
     dbrAssets: [],
     dbrFullZoom: false,
     dbrSigners: null,
+    dbrBatchSelected: [],
     roomQuery: "",
     roomStatusFilter: "",
     dbrQuery: "",
@@ -217,6 +218,74 @@
       const now = d ? new Date(d) : new Date();
       return now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0");
     }
+  }
+
+  function isManagerRole() {
+    return Boolean(state.user && (state.user.peran === "super_admin" || state.user.peran === "supervisor"));
+  }
+
+  async function resolveSignedMap(rawPaths) {
+    const map = {};
+    const toSign = [];
+    const seen = new Set();
+    (rawPaths || []).forEach((item) => {
+      const raw = typeof item === "string" ? item : (item && (item.storage_path || item.path || item.url) || "");
+      const clean = String(raw || "").trim();
+      if (!clean) return;
+      if (/^https?:\/\//i.test(clean) || clean.startsWith("data:")) {
+        map[clean] = clean;
+        return;
+      }
+      const norm = clean.replace(/^\/+/, "");
+      if (!seen.has(norm)) {
+        seen.add(norm);
+        toSign.push(norm);
+      }
+    });
+    if (!toSign.length) return map;
+    for (let i = 0; i < toSign.length; i += 25) {
+      const chunk = toSign.slice(i, i + 25);
+      try {
+        const { data: signed } = await state.sb.storage.from("media-aset").createSignedUrls(chunk, 3600);
+        if (Array.isArray(signed)) {
+          signed.forEach((s, idx) => {
+            const url = s && s.signedUrl ? s.signedUrl : "";
+            if (url) {
+              if (s.path) map[s.path] = url;
+              if (chunk[idx]) map[chunk[idx]] = url;
+            }
+          });
+        }
+      } catch (_) {}
+    }
+    for (const p of toSign) {
+      if (!map[p]) {
+        try {
+          const { data } = await state.sb.storage.from("media-aset").createSignedUrl(p, 3600);
+          if (data && data.signedUrl) map[p] = data.signedUrl;
+        } catch (_) {}
+      }
+    }
+    return map;
+  }
+
+  async function waitAndPrint(html) {
+    const area = $("printArea");
+    if (!area) return;
+    area.innerHTML = html;
+    const imgs = Array.from(area.querySelectorAll("img"));
+    if (imgs.length) {
+      await Promise.race([
+        Promise.all(imgs.map((img) => new Promise((resolve) => {
+          if (img.complete && img.naturalWidth > 0) return resolve();
+          const done = () => { img.removeEventListener("load", done); img.removeEventListener("error", done); resolve(); };
+          img.addEventListener("load", done);
+          img.addEventListener("error", done);
+        }))),
+        new Promise((resolve) => setTimeout(resolve, 6000))
+      ]);
+    }
+    window.print();
   }
 
   function makeUuid() {
@@ -1200,7 +1269,10 @@
         '</select>' +
       '</div>' +
       '<div class="section-head"><div><h2>Daftar Ruangan</h2><p>Menampilkan ' + visible.length + ' dari ' + filtered.length + ' ruangan</p></div>' +
-      '<button type="button" class="btn btn-outline btn-sm" data-action="refresh">Segarkan</button></div>' +
+      '<div class="row-actions">' +
+        (isEditor ? '<button type="button" class="btn btn-primary btn-sm" data-action="route" data-page="dbr">DBR &amp; Cetak Massal</button>' : '') +
+        '<button type="button" class="btn btn-outline btn-sm" data-action="refresh">Segarkan</button>' +
+      '</div></div>' +
       (visible.length
         ? '<div class="grid g2">' + visible.map((r) => {
             const pct = Number(r.persentase || 0);
@@ -1440,6 +1512,7 @@
   }
 
   function viewDbr() {
+    const isMgr = isManagerRole();
     if (state.dbrActiveRoom) {
       const room = state.rooms.find((r) => r.kode === state.dbrActiveRoom) || { kode: state.dbrActiveRoom, nama: state.dbrActiveRoom };
       const assets = state.dbrAssets || [];
@@ -1452,9 +1525,9 @@
           '<div><h2>Preview DBR: ' + esc(room.nama) + '</h2><p>' + assets.length + ' aset · ' + pct + '% terverifikasi</p></div>' +
           '<div class="row-actions">' +
             '<button type="button" class="btn btn-outline btn-sm" data-action="close-dbr-preview">Kembali</button>' +
-            '<button type="button" class="btn btn-outline btn-sm" data-action="edit-dbr-signers">Edit Penandatangan</button>' +
+            (isMgr ? '<button type="button" class="btn btn-outline btn-sm" data-action="edit-dbr-signers">Edit Penandatangan</button>' : '') +
             '<button type="button" class="btn btn-soft btn-sm" data-action="toggle-dbr-zoom">' + (state.dbrFullZoom ? "Pas Layar" : "Ukuran 100%") + '</button>' +
-            '<button type="button" class="btn btn-primary btn-sm" data-action="print-dbr" data-code="' + esc(room.kode) + '">Cetak PDF A4</button>' +
+            (isMgr ? '<button type="button" class="btn btn-primary btn-sm" data-action="print-dbr" data-code="' + esc(room.kode) + '">Cetak PDF A4</button>' : '') +
           '</div>' +
         '</div>' +
         '<div id="dbrSheetWrap" class="dbr-sheet-wrap' + (state.dbrFullZoom ? " full-zoom" : "") + '">' +
@@ -1466,40 +1539,47 @@
     const q = state.dbrQuery.toLowerCase();
     const filtered = state.rooms.filter((r) => !q || (r.kode + " " + r.nama).toLowerCase().includes(q));
     const ready100 = state.rooms.filter((r) => Number(r.persentase || 0) >= 100);
+    const selSet = new Set(state.dbrBatchSelected || []);
+    const selCount = selSet.size;
     const visible = filtered.slice(0, state.dbrLimit);
 
-    const batchBanner =
-      '<div class="card" style="margin-bottom:12px;border-color:var(--accent-border);background:var(--accent-soft)">' +
-        '<div class="filter-bar-row">' +
-          '<div>' +
-            '<strong style="display:block;font-size:14px;color:var(--accent)">Cetak Massal DBR (Ruangan 100%)</strong>' +
-            '<span style="font-size:12px;color:var(--ink-muted)">' + ready100.length + ' ruangan sudah terverifikasi 100% dan siap cetak gabungan A4.</span>' +
+    const batchBanner = isMgr
+      ? '<div class="card" style="margin-bottom:12px;border-color:var(--accent-border);background:var(--accent-soft)">' +
+          '<div class="filter-bar-row">' +
+            '<div>' +
+              '<strong style="display:block;font-size:14px;color:var(--accent)">Cetak Massal DBR</strong>' +
+              '<span style="font-size:12px;color:var(--ink-muted)">Ruangan 100%: ' + ready100.length + ' · Dipilih manual: ' + selCount + ' ruangan. Centang ruangan di bawah atau pilih otomatis 100%.</span>' +
+            '</div>' +
+            '<div class="row-actions">' +
+              '<button type="button" class="btn btn-outline btn-sm" data-action="dbr-select-100"' + (ready100.length ? '' : ' disabled') + '>Pilih Semua 100% (' + ready100.length + ')</button>' +
+              (selCount ? '<button type="button" class="btn btn-soft btn-sm" data-action="dbr-clear-select">Bersihkan</button>' : '') +
+              '<button type="button" class="btn btn-outline btn-sm" data-action="open-dbr-batch-preview"' + ((selCount || ready100.length) ? '' : ' disabled') + '>Preview Massal</button>' +
+              '<button type="button" class="btn btn-primary btn-sm" data-action="print-dbr-batch-100"' + ((selCount || ready100.length) ? '' : ' disabled') + '>Cetak PDF Massal (' + (selCount || ready100.length) + ')</button>' +
+            '</div>' +
           '</div>' +
-          '<div class="row-actions">' +
-            '<button type="button" class="btn btn-outline btn-sm" data-action="open-dbr-batch-preview"' + (ready100.length ? '' : ' disabled') + '>Preview Massal</button>' +
-            '<button type="button" class="btn btn-primary btn-sm" data-action="print-dbr-batch-100"' + (ready100.length ? '' : ' disabled') + '>Cetak PDF 100% (' + ready100.length + ')</button>' +
-          '</div>' +
-        '</div>' +
-      '</div>';
+        '</div>'
+      : '';
 
     const desktopTable =
       '<div class="desktop-only-table table-wrap"><table class="table">' +
-        '<thead><tr><th>Kode</th><th>Nama Ruangan</th><th>Progres</th><th>Status</th><th>Aksi</th></tr></thead>' +
+        '<thead><tr>' + (isMgr ? '<th style="width:42px">Pilih</th>' : '') + '<th>Kode</th><th>Nama Ruangan</th><th>Progres</th><th>Status</th><th>Aksi</th></tr></thead>' +
         '<tbody>' +
           (visible.length
             ? visible.map((r) => {
                 const pct = Number(r.persentase || 0);
+                const checked = selSet.has(r.kode) ? " checked" : "";
                 return (
                   '<tr>' +
+                    (isMgr ? '<td style="text-align:center"><input type="checkbox" data-dbr-check="' + esc(r.kode) + '"' + checked + ' aria-label="Pilih ruangan ' + esc(r.nama) + '"></td>' : '') +
                     '<td>' + esc(r.kode) + '</td>' +
                     '<td><strong>' + esc(r.nama) + '</strong></td>' +
                     '<td>' + Number(r.terverifikasi) + ' / ' + Number(r.total_aset) + ' (' + pct + '%)</td>' +
                     '<td><span class="badge ' + (pct >= 100 ? "badge-ok" : "badge-warn") + '">' + (pct >= 100 ? "Siap Final" : "Draft") + '</span></td>' +
-                    '<td><button type="button" class="btn btn-primary btn-sm" data-action="open-dbr-room" data-code="' + esc(r.kode) + '">Preview &amp; Cetak</button></td>' +
+                    '<td><button type="button" class="btn btn-primary btn-sm" data-action="open-dbr-room" data-code="' + esc(r.kode) + '">' + (isMgr ? "Preview &amp; Cetak" : "Lihat DBR") + '</button></td>' +
                   '</tr>'
                 );
               }).join("")
-            : '<tr><td colspan="5" class="empty-state">Ruangan tidak ditemukan.</td></tr>') +
+            : '<tr><td colspan="' + (isMgr ? 6 : 5) + '" class="empty-state">Ruangan tidak ditemukan.</td></tr>') +
         '</tbody></table></div>';
 
     const mobileCards =
@@ -1507,14 +1587,18 @@
         (visible.length
           ? visible.map((r) => {
               const pct = Number(r.persentase || 0);
+              const checked = selSet.has(r.kode) ? " checked" : "";
               return (
                 '<div class="m-card">' +
                   '<div class="m-card-top">' +
-                    '<div><p class="m-card-title">' + esc(r.nama) + '</p><p class="m-card-sub">' + esc(r.kode) + ' · ' + Number(r.terverifikasi) + '/' + Number(r.total_aset) + ' aset (' + pct + '%)</p></div>' +
+                    '<div style="display:flex;align-items:flex-start;gap:8px">' +
+                      (isMgr ? '<input type="checkbox" style="margin-top:4px" data-dbr-check="' + esc(r.kode) + '"' + checked + ' aria-label="Pilih ruangan ' + esc(r.nama) + '">' : '') +
+                      '<div><p class="m-card-title">' + esc(r.nama) + '</p><p class="m-card-sub">' + esc(r.kode) + ' · ' + Number(r.terverifikasi) + '/' + Number(r.total_aset) + ' aset (' + pct + '%)</p></div>' +
+                    '</div>' +
                     '<span class="badge ' + (pct >= 100 ? "badge-ok" : "badge-warn") + '">' + (pct >= 100 ? "Final" : "Draft") + '</span>' +
                   '</div>' +
                   '<div class="row-actions">' +
-                    '<button type="button" class="btn btn-primary btn-sm" data-action="open-dbr-room" data-code="' + esc(r.kode) + '">Preview &amp; Cetak A4</button>' +
+                    '<button type="button" class="btn btn-primary btn-sm" data-action="open-dbr-room" data-code="' + esc(r.kode) + '">' + (isMgr ? "Preview &amp; Cetak A4" : "Lihat DBR") + '</button>' +
                   '</div>' +
                 '</div>'
               );
@@ -2085,9 +2169,11 @@
         '<div class="section-head" style="margin-top:0">' +
           '<div><h2>Laporan Kerja Teknisi &amp; Petugas</h2><p>' + laps.length + ' laporan · Total biaya: Rp ' + totalBiaya.toLocaleString("id-ID") + '</p></div>' +
           '<div class="row-actions">' +
-            '<button type="button" class="btn btn-outline btn-sm" data-action="open-laporan-ojk-preview">Preview OJK</button>' +
-            '<button type="button" class="btn btn-outline btn-sm" data-action="export-laporan-word">Word</button>' +
-            '<button type="button" class="btn btn-outline btn-sm" data-action="export-laporan-excel">Excel</button>' +
+            (isMgr
+              ? '<button type="button" class="btn btn-outline btn-sm" data-action="open-laporan-ojk-preview">Preview OJK</button>' +
+                '<button type="button" class="btn btn-outline btn-sm" data-action="export-laporan-word">Word</button>' +
+                '<button type="button" class="btn btn-outline btn-sm" data-action="export-laporan-excel">Excel</button>'
+              : '') +
             '<button type="button" class="btn btn-primary btn-sm" data-action="open-new-laporan">+ Laporan Baru</button>' +
           '</div>' +
         '</div>' +
@@ -2237,11 +2323,11 @@
           '</div>' +
           '<div class="filter-bar-row">' +
             '<div class="pill-rail" style="flex:1;min-width:0">' +
-              '<button type="button" class="btn btn-primary btn-sm" data-action="open-meep-bundle-preview">Paket 1 Set (Preview)</button>' +
-              '<button type="button" class="btn btn-outline btn-sm" data-action="print-meep-bundle">Paket 1 Set PDF</button>' +
-              '<button type="button" class="btn btn-outline btn-sm" data-action="export-meep-bundle-word">Paket 1 Set Word</button>' +
-              '<button type="button" class="btn btn-outline btn-sm" data-action="export-meep-excel">Excel</button>' +
-              '<button type="button" class="btn btn-soft btn-sm" data-action="open-meep-qr-gen">QR Titik</button>' +
+              (isMgr
+                ? '<button type="button" class="btn btn-primary btn-sm" data-action="open-meep-print-builder">Cetak / Unduh Laporan</button>' +
+                  '<button type="button" class="btn btn-outline btn-sm" data-action="export-meep-excel">Excel</button>' +
+                  '<button type="button" class="btn btn-soft btn-sm" data-action="open-meep-qr-gen">QR Titik</button>'
+                : '<span style="font-size:12px;color:var(--ink-muted)">Cetak laporan hanya tersedia untuk Supervisor dan Admin.</span>') +
             '</div>' +
             '<div class="segmented-toggle" role="group" aria-label="Mode Tampilan">' +
               '<button type="button" class="seg-btn' + (state.meepRecapViewMode === "table" ? " active" : "") + '" data-action="meep-recap-mode" data-val="table">' + ICONS.dbr + '<span>Tabel</span></button>' +
@@ -4515,7 +4601,13 @@
     "SIMOLEK", "PDAM_DEEPWELL", "PLN", "AC_SUHU_HARIAN"
   ];
 
-  async function buildMeepFullBundleDoc() {
+  async function buildMeepFullBundleDoc(opts) {
+    const cfg = opts || {};
+    const includeRencana = cfg.includeRencana !== false;
+    const includeLap = cfg.includeLaporanKerja !== false;
+    const includeFoto = cfg.includeFoto !== false;
+    const allowedSheets = Array.isArray(cfg.sheets) ? new Set(cfg.sheets) : null;
+
     const filteredIns = getFilteredMeepInspections();
     const filteredLap = (state.laporanList || []).filter((l) =>
       matchDateRange(l.tanggal || l.dibuat_pada, state.meepFilterPreset, state.meepFilterFrom, state.meepFilterTo)
@@ -4526,27 +4618,29 @@
 
     const allPaths = [];
     const photoMeta = [];
-    filteredIns.forEach((ins) => {
-      if (Array.isArray(ins.foto_paths)) {
-        ins.foto_paths.slice(0, 6).forEach((p) => {
-          if (photoMeta.length < 24) {
-            allPaths.push(p);
-            photoMeta.push({ path: p, unit: ins.nama_unit, waktu: localDateWib(ins.dibuat_pada), ket: ins.catatan || "" });
+    if (includeFoto) {
+      filteredIns.forEach((ins) => {
+        if (allowedSheets && !allowedSheets.has(ins.kategori_kode)) return;
+        if (Array.isArray(ins.foto_paths)) {
+          ins.foto_paths.slice(0, 6).forEach((raw) => {
+            const p = typeof raw === "string" ? raw.trim().replace(/^\/+/, "") : String((raw && (raw.storage_path || raw.path)) || "").trim().replace(/^\/+/, "");
+            if (p && photoMeta.length < 24) {
+              allPaths.push(p);
+              photoMeta.push({ path: p, unit: ins.nama_unit, waktu: localDateWib(ins.dibuat_pada), ket: ins.catatan || "" });
+            }
+          });
+        }
+      });
+      if (includeLap) {
+        filteredLap.forEach((l) => {
+          if (Array.isArray(l.laporan_kerja_foto) && l.laporan_kerja_foto[0]) {
+            const p = String(l.laporan_kerja_foto[0].storage_path || "").trim().replace(/^\/+/, "");
+            if (p) allPaths.push(p);
           }
         });
       }
-    });
-    filteredLap.forEach((l) => {
-      if (Array.isArray(l.laporan_kerja_foto) && l.laporan_kerja_foto[0]) {
-        allPaths.push(l.laporan_kerja_foto[0].storage_path);
-      }
-    });
-    const signedMap = {};
-    if (allPaths.length) {
-      const uniq = Array.from(new Set(allPaths));
-      const { data: signed } = await state.sb.storage.from("media-aset").createSignedUrls(uniq, 3600);
-      if (Array.isArray(signed)) signed.forEach((s) => { if (s && s.path && s.signedUrl) signedMap[s.path] = s.signedUrl; });
     }
+    const signedMap = await resolveSignedMap(allPaths);
 
     const kopHtml = (sub) =>
       '<div style="display:flex;align-items:center;gap:12px;border-bottom:2px solid #7d1022;padding-bottom:8px;margin-bottom:10px">' +
@@ -4580,31 +4674,32 @@
     });
 
     const sheetSections = [];
-    // Halaman 1: Rencana Kerja 17 Program + Ringkasan Paket
-    sheetSections.push(
-      '<article class="dbr-paper print-sheet-break" style="font-family:Plus Jakarta Sans,Inter,Arial,sans-serif">' +
-        kopHtml("PAKET LAPORAN SATU SET MEEP & LOGBOOK TEKNISI (" + periodeLabel.toUpperCase() + ")") +
-        '<div class="dbr-meta"><div>' +
-          '<div><strong>Periode:</strong> ' + esc(periodeLabel) + '</div>' +
-          '<div><strong>Total Ceklis MEEP:</strong> ' + filteredIns.length + ' data · <strong>Laporan Kerja:</strong> ' + filteredLap.length + ' data</div>' +
-          '<div><strong>Dicetak oleh:</strong> ' + esc(state.user.nama) + ' (' + esc(localDateWib(new Date())) + ')</div>' +
-        '</div></div>' +
-        '<div style="font-size:10.5px;font-weight:700;color:#7d1022;margin:8px 0 5px">SHEET 01: RENCANA KERJA MEEP NON-VENDOR (17 PROGRAM)</div>' +
-        '<table class="dbr-table"><thead><tr><th style="width:6%">No</th><th>Program Pekerjaan</th><th style="width:12%">Pekan I</th><th style="width:12%">Pekan II</th><th style="width:12%">Pekan III</th><th style="width:12%">Pekan IV</th></tr></thead><tbody>' +
-          MEEP_PROGRAMS_17.map((prog, idx) => {
-            const no = idx + 1;
-            return '<tr><td style="text-align:center">' + no + '</td><td>' + esc(prog) + '</td>' +
-              [1, 2, 3, 4].map((pk) => '<td style="text-align:center">' + esc(planMap[no + "_" + pk] || "-") + '</td>').join("") +
-            '</tr>';
-          }).join("") +
-        '</tbody></table>' +
-        qrFooter("MEEP-BUNDLE-" + toLocalIso() + "-01") +
-      '</article>'
-    );
+    if (includeRencana) {
+      sheetSections.push(
+        '<article class="dbr-paper print-sheet-break" style="font-family:Plus Jakarta Sans,Inter,Arial,sans-serif">' +
+          kopHtml("LAPORAN PEMELIHARAAN DAN INSPEKSI MEEP (" + periodeLabel.toUpperCase() + ")") +
+          '<div class="dbr-meta"><div>' +
+            '<div><strong>Periode:</strong> ' + esc(periodeLabel) + '</div>' +
+            '<div><strong>Total Inspeksi MEEP:</strong> ' + filteredIns.length + ' data · <strong>Laporan Kerja:</strong> ' + filteredLap.length + ' data</div>' +
+            '<div><strong>Dicetak oleh:</strong> ' + esc(state.user.nama) + ' (' + esc(localDateWib(new Date())) + ')</div>' +
+          '</div></div>' +
+          '<div style="font-size:10.5px;font-weight:700;color:#7d1022;margin:8px 0 5px">RENCANA KERJA MEEP NON-VENDOR (17 PROGRAM)</div>' +
+          '<table class="dbr-table"><thead><tr><th style="width:6%">No</th><th>Program Pekerjaan</th><th style="width:12%">Pekan I</th><th style="width:12%">Pekan II</th><th style="width:12%">Pekan III</th><th style="width:12%">Pekan IV</th></tr></thead><tbody>' +
+            MEEP_PROGRAMS_17.map((prog, idx) => {
+              const no = idx + 1;
+              return '<tr><td style="text-align:center">' + no + '</td><td>' + esc(prog) + '</td>' +
+                [1, 2, 3, 4].map((pk) => '<td style="text-align:center">' + esc(planMap[no + "_" + pk] || "-") + '</td>').join("") +
+              '</tr>';
+            }).join("") +
+          '</tbody></table>' +
+          qrFooter("MEEP-RK-" + toLocalIso()) +
+        '</article>'
+      );
+    }
 
-    // Halaman Sheet 02-20 sesuai urutan Excel (hanya sheet yang memiliki data pada periode)
-    let sheetNo = 2;
+    let sheetNo = 1;
     MEEP_SHEET_ORDER.forEach((kode) => {
+      if (allowedSheets && !allowedSheets.has(kode)) return;
       const rows = byCat[kode] || [];
       if (!rows.length) return;
       const catObj = (state.meepCategories || []).find((c) => c.kode === kode);
@@ -4612,7 +4707,7 @@
       const isBnrp = catObj && catObj.sub_modul === "fasilitas";
       const headerCols = isBnrp
         ? '<th>Tanggal</th><th>Unit / Area</th>' + schema.map((f) => '<th>' + esc(f.label) + '</th>').join("") + '<th>Petugas</th>'
-        : '<th>No</th><th>Waktu</th><th>Unit / Lantai</th><th>Shift</th><th>Parameter Ukur &amp; Ceklis</th><th>Status</th><th>Teknisi</th><th>Ket</th>';
+        : '<th>No</th><th>Waktu</th><th>Unit / Lantai</th><th>Shift</th><th>Parameter Ukur &amp; Ceklis</th><th>Status</th><th>Teknisi</th><th>Keterangan</th>';
       const bodyRows = isBnrp
         ? rows.map((r) => {
             const nv = r.nilai_ukur && typeof r.nilai_ukur === "object" ? r.nilai_ukur : {};
@@ -4626,7 +4721,7 @@
 
       sheetSections.push(
         '<article class="dbr-paper print-sheet-break" style="font-family:Plus Jakarta Sans,Inter,Arial,sans-serif">' +
-          kopHtml("SHEET " + String(sheetNo).padStart(2, "0") + ": " + (catObj ? catObj.nama.toUpperCase() : kode)) +
+          kopHtml((catObj ? catObj.nama.toUpperCase() : kode) + " · " + periodeLabel.toUpperCase()) +
           '<table class="dbr-table"><thead><tr>' + headerCols + '</tr></thead><tbody>' + bodyRows + '</tbody></table>' +
           (isBnrp ? '<div style="font-size:8.5px;color:#52525b;margin-top:4px"><strong>Keterangan:</strong> B = Baik · N = Normal · R = Rusak · P = Perbaikan</div>' : '') +
           '<div class="dbr-sign-grid" style="grid-template-columns:repeat(4,1fr);gap:8px;font-size:9px;margin-top:14px">' +
@@ -4635,54 +4730,118 @@
             '<div class="dbr-sign-box"><div>Diketahui</div><div class="dbr-sign-space"></div><strong>Ka. Perawatan Gedung</strong></div>' +
             '<div class="dbr-sign-box"><div>Disetujui</div><div class="dbr-sign-space"></div><strong>OJK DIY</strong></div>' +
           '</div>' +
-          qrFooter("MEEP-S" + String(sheetNo).padStart(2, "0") + "-" + kode) +
+          qrFooter("MEEP-" + String(sheetNo).padStart(2, "0") + "-" + kode) +
         '</article>'
       );
       sheetNo++;
     });
 
-    // Halaman Penutup: Rekap Laporan Kerja + Biaya + Lampiran Foto Kompak 4 Kolom
-    const totalBiaya = filteredLap.reduce((acc, l) => acc + (Array.isArray(l.laporan_kerja_biaya) ? l.laporan_kerja_biaya.reduce((s, b) => s + Number(b.jumlah_rp || 0), 0) : 0), 0);
-    sheetSections.push(
-      '<article class="dbr-paper print-sheet-break" style="font-family:Plus Jakarta Sans,Inter,Arial,sans-serif">' +
-        kopHtml("REKAP LAPORAN KERJA TEKNISI, BIAYA & LAMPIRAN FOTO KOMPAK") +
-        '<table class="dbr-table"><thead><tr><th>No</th><th>Tanggal</th><th>Petugas</th><th>Lokasi &amp; Jenis</th><th>Uraian Pekerjaan</th><th>Foto</th><th>Biaya (Rp)</th><th>Status</th></tr></thead><tbody>' +
-          (filteredLap.length
-            ? filteredLap.map((l, idx) => {
-                const bSum = Array.isArray(l.laporan_kerja_biaya) ? l.laporan_kerja_biaya.reduce((s, b) => s + Number(b.jumlah_rp || 0), 0) : 0;
-                const firstPhoto = Array.isArray(l.laporan_kerja_foto) && l.laporan_kerja_foto[0] ? signedMap[l.laporan_kerja_foto[0].storage_path] : "";
-                return '<tr><td style="text-align:center">' + (idx + 1) + '</td><td>' + esc(l.tanggal) + '<br><span style="font-size:8px">' + esc(l.jam_mulai) + '</span></td><td>' + esc(l.petugas_nama) + '</td><td>' + esc(l.lokasi + " · " + l.jenis_pekerjaan) + '</td><td>' + esc(l.uraian_kegiatan) + '</td><td>' + (firstPhoto ? '<img src="' + esc(firstPhoto) + '" alt="Bukti" class="report-mini-img">' : '-') + '</td><td style="text-align:right">' + (bSum > 0 ? 'Rp ' + bSum.toLocaleString("id-ID") : '-') + '</td><td style="text-align:center">' + esc(l.status) + '</td></tr>';
-              }).join("")
-            : '<tr><td colspan="8" style="text-align:center">Belum ada laporan kerja pada periode ini.</td></tr>') +
-        '</tbody><tfoot><tr><th colspan="6" style="text-align:right">TOTAL BIAYA PERBAIKAN PERIODE</th><th style="text-align:right">Rp ' + totalBiaya.toLocaleString("id-ID") + '</th><th></th></tr></tfoot></table>' +
-        (photoMeta.length
-          ? '<div style="margin-top:10px;page-break-inside:avoid"><strong style="font-size:10px;color:#7d1022">LAMPIRAN FOTO BUKTI DUKUNG MEEP (KOMPAK 4 KOLOM)</strong><div class="report-thumb-grid">' +
-              photoMeta.map((p) =>
-                '<div class="report-thumb-card">' +
-                  (signedMap[p.path] ? '<img src="' + esc(signedMap[p.path]) + '" alt="Bukti">' : '') +
-                  '<div class="report-thumb-cap"><strong>' + esc(p.unit) + '</strong><br>' + esc(p.waktu) + (p.ket ? ' · ' + esc(p.ket) : '') + '</div>' +
-                '</div>'
-              ).join("") +
-            '</div></div>'
-          : '') +
-        '<div class="dbr-sign-grid" style="margin-top:14px">' +
-          '<div class="dbr-sign-box"><div>Mengetahui, Penyelia MEEP</div><div class="dbr-sign-space"></div><strong>Penyelia MEEP</strong></div>' +
-          '<div class="dbr-sign-box"><div>Disetujui, OJK DIY</div><div class="dbr-sign-space"></div><strong>Kantor OJK DIY</strong></div>' +
-        '</div>' +
-        qrFooter("MEEP-REKAP-" + toLocalIso()) +
-      '</article>'
-    );
+    if (includeLap || (includeFoto && photoMeta.length)) {
+      const totalBiaya = filteredLap.reduce((acc, l) => acc + (Array.isArray(l.laporan_kerja_biaya) ? l.laporan_kerja_biaya.reduce((s, b) => s + Number(b.jumlah_rp || 0), 0) : 0), 0);
+      const validPhotos = photoMeta.filter((p) => Boolean(signedMap[p.path]));
+      sheetSections.push(
+        '<article class="dbr-paper print-sheet-break" style="font-family:Plus Jakarta Sans,Inter,Arial,sans-serif">' +
+          kopHtml(includeLap ? "REKAPITULASI LAPORAN KERJA TEKNISI DAN RINCIAN BIAYA" : "LAMPIRAN DOKUMENTASI KEGIATAN MEEP") +
+          (includeLap
+            ? '<table class="dbr-table"><thead><tr><th>No</th><th>Tanggal</th><th>Petugas</th><th>Lokasi &amp; Jenis</th><th>Uraian Pekerjaan</th><th>Foto</th><th>Biaya (Rp)</th><th>Status</th></tr></thead><tbody>' +
+                (filteredLap.length
+                  ? filteredLap.map((l, idx) => {
+                      const bSum = Array.isArray(l.laporan_kerja_biaya) ? l.laporan_kerja_biaya.reduce((s, b) => s + Number(b.jumlah_rp || 0), 0) : 0;
+                      const pKey = Array.isArray(l.laporan_kerja_foto) && l.laporan_kerja_foto[0] ? String(l.laporan_kerja_foto[0].storage_path || "").trim().replace(/^\/+/, "") : "";
+                      const firstPhoto = pKey ? signedMap[pKey] : "";
+                      return '<tr><td style="text-align:center">' + (idx + 1) + '</td><td>' + esc(l.tanggal) + '<br><span style="font-size:8px">' + esc(l.jam_mulai) + '</span></td><td>' + esc(l.petugas_nama) + '</td><td>' + esc(l.lokasi + " · " + l.jenis_pekerjaan) + '</td><td>' + esc(l.uraian_kegiatan) + '</td><td>' + (firstPhoto ? '<img src="' + esc(firstPhoto) + '" alt="Dokumentasi" class="report-mini-img">' : '-') + '</td><td style="text-align:right">' + (bSum > 0 ? 'Rp ' + bSum.toLocaleString("id-ID") : '-') + '</td><td style="text-align:center">' + esc(l.status) + '</td></tr>';
+                    }).join("")
+                  : '<tr><td colspan="8" style="text-align:center">Tidak ada laporan kerja pada periode ini.</td></tr>') +
+              '</tbody><tfoot><tr><th colspan="6" style="text-align:right">TOTAL BIAYA PERBAIKAN</th><th style="text-align:right">Rp ' + totalBiaya.toLocaleString("id-ID") + '</th><th></th></tr></tfoot></table>'
+            : '') +
+          (includeFoto && validPhotos.length
+            ? '<div style="margin-top:10px;page-break-inside:avoid"><strong style="font-size:10px;color:#7d1022">LAMPIRAN DOKUMENTASI KEGIATAN</strong><div class="report-thumb-grid">' +
+                validPhotos.map((p) =>
+                  '<div class="report-thumb-card">' +
+                    '<img src="' + esc(signedMap[p.path]) + '" alt="Dokumentasi">' +
+                    '<div class="report-thumb-cap"><strong>' + esc(p.unit) + '</strong><br>' + esc(p.waktu) + (p.ket ? ' · ' + esc(p.ket) : '') + '</div>' +
+                  '</div>'
+                ).join("") +
+              '</div></div>'
+            : '') +
+          '<div class="dbr-sign-grid" style="margin-top:14px">' +
+            '<div class="dbr-sign-box"><div>Mengetahui, Penyelia MEEP</div><div class="dbr-sign-space"></div><strong>Penyelia MEEP</strong></div>' +
+            '<div class="dbr-sign-box"><div>Disetujui, OJK DIY</div><div class="dbr-sign-space"></div><strong>Kantor OJK DIY</strong></div>' +
+          '</div>' +
+          qrFooter("MEEP-REKAP-" + toLocalIso()) +
+        '</article>'
+      );
+    }
 
     return { html: sheetSections.join(""), countSheets: sheetSections.length };
   }
 
-  async function openMeepBundlePreview() {
-    setLoading(true, "Menyusun Paket 1 Set MEEP", "");
+  function openMeepPrintBuilderModal() {
+    if (!isManagerRole()) return toast("Akses dibatasi", "Cetak laporan hanya tersedia untuk Admin atau Supervisor.", "warn");
+    const filteredIns = getFilteredMeepInspections();
+    const counts = {};
+    filteredIns.forEach((i) => { counts[i.kategori_kode] = (counts[i.kategori_kode] || 0) + 1; });
+    const activeSheets = MEEP_SHEET_ORDER.filter((k) => counts[k] > 0);
+    const sheetChecks = activeSheets.length
+      ? activeSheets.map((k) => {
+          const cat = (state.meepCategories || []).find((c) => c.kode === k);
+          return '<label class="akses-item"><input type="checkbox" data-pb-sheet="' + esc(k) + '" checked><span>' + esc(cat ? cat.nama : k) + ' (' + counts[k] + ')</span></label>';
+        }).join("")
+      : '<p style="margin:0;font-size:12px;color:var(--ink-muted)">Belum ada data ceklis pada rentang filter ini.</p>';
+
+    openModal(
+      "Pilih Bagian Laporan untuk Dicetak",
+      "Centang bagian yang ingin disertakan (bisa satu lembar tertentu atau satu paket lengkap).",
+      '<div id="meepPrintBuilderBox">' +
+        '<div class="row-actions" style="margin-bottom:10px">' +
+          '<button type="button" class="btn btn-outline btn-sm" data-action="meep-pb-all">Pilih Semua</button>' +
+          '<button type="button" class="btn btn-soft btn-sm" data-action="meep-pb-none">Kosongkan</button>' +
+        '</div>' +
+        '<div style="display:grid;gap:6px;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-subtle)">' +
+          '<label class="akses-item"><input type="checkbox" id="pbRencana" checked><span><strong>Rencana Kerja MEEP (17 Program)</strong></span></label>' +
+          sheetChecks +
+          '<label class="akses-item"><input type="checkbox" id="pbLapKerja" checked><span><strong>Rekapitulasi Laporan Kerja Teknisi &amp; Biaya</strong></span></label>' +
+          '<label class="akses-item"><input type="checkbox" id="pbFoto" checked><span><strong>Sertakan Lampiran Dokumentasi (Foto)</strong></span></label>' +
+        '</div>' +
+      '</div>',
+      '<button type="button" class="btn btn-soft" data-action="close-modal">Batal</button>' +
+      '<button type="button" class="btn btn-outline" data-action="meep-pb-run" data-mode="preview">Pratinjau</button>' +
+      '<button type="button" class="btn btn-outline" data-action="meep-pb-run" data-mode="word">Unduh Word</button>' +
+      '<button type="button" class="btn btn-primary" data-action="meep-pb-run" data-mode="pdf">Cetak PDF A4</button>'
+    );
+  }
+
+  function readMeepPrintBuilderOpts() {
+    const sheets = Array.from(document.querySelectorAll("[data-pb-sheet]:checked")).map((el) => el.getAttribute("data-pb-sheet"));
+    return {
+      includeRencana: Boolean($("pbRencana") && $("pbRencana").checked),
+      includeLaporanKerja: Boolean($("pbLapKerja") && $("pbLapKerja").checked),
+      includeFoto: Boolean($("pbFoto") && $("pbFoto").checked),
+      sheets
+    };
+  }
+
+  async function runMeepPrintBuilder(mode) {
+    if (!isManagerRole()) return toast("Akses dibatasi", "Cetak laporan hanya tersedia untuk Admin atau Supervisor.", "warn");
+    const opts = readMeepPrintBuilderOpts();
+    if (!opts.includeRencana && !opts.includeLaporanKerja && !opts.sheets.length && !opts.includeFoto) {
+      return toast("Pilih minimal 1 bagian", "Centang bagian laporan yang ingin dicetak.", "warn");
+    }
+    state.lastMeepPrintOpts = opts;
+    if (mode === "preview") return openMeepBundlePreview(opts);
+    if (mode === "word") return exportMeepBundleWord(opts);
+    return printMeepBundlePdf(opts);
+  }
+
+  async function openMeepBundlePreview(opts) {
+    if (!isManagerRole()) return toast("Akses dibatasi", "Cetak laporan hanya tersedia untuk Admin atau Supervisor.", "warn");
+    setLoading(true, "Menyiapkan pratinjau laporan", "");
     try {
-      const { html, countSheets } = await buildMeepFullBundleDoc();
+      const { html, countSheets } = await buildMeepFullBundleDoc(opts || state.lastMeepPrintOpts);
+      if (!countSheets) return toast("Tidak ada data", "Tidak ada bagian laporan yang dipilih.", "warn");
       openModal(
-        "Pratinjau Paket 1 Set Laporan MEEP (" + countSheets + " Bagian)",
-        "Berurutan sesuai sheet Excel OJK DIY dengan foto bukti ukuran kompak.",
+        "Pratinjau Laporan MEEP (" + countSheets + " Bagian)",
+        "Periksa tampilan sebelum mencetak PDF A4 atau mengunduh Word.",
         '<div style="max-height:64vh;overflow:auto;background:#e4e4e7;padding:10px;border-radius:8px;display:grid;gap:12px">' + html + '</div>',
         '<button type="button" class="btn btn-soft" data-action="close-modal">Tutup</button>' +
         '<button type="button" class="btn btn-outline" data-action="export-meep-bundle-word">Unduh Word</button>' +
@@ -4693,39 +4852,73 @@
     }
   }
 
-  async function printMeepBundlePdf() {
-    setLoading(true, "Menyiapkan cetak Paket 1 Set PDF", "");
+  async function printMeepBundlePdf(opts) {
+    if (!isManagerRole()) return toast("Akses dibatasi", "Cetak laporan hanya tersedia untuk Admin atau Supervisor.", "warn");
+    setLoading(true, "Memuat foto & menyiapkan cetak PDF", "");
     try {
-      const { html } = await buildMeepFullBundleDoc();
-      $("printArea").innerHTML = html;
-      setTimeout(() => window.print(), 250);
+      const { html, countSheets } = await buildMeepFullBundleDoc(opts || state.lastMeepPrintOpts);
+      if (!countSheets) return toast("Tidak ada data", "Tidak ada bagian laporan yang dipilih.", "warn");
+      closeModal();
+      await waitAndPrint(html);
     } finally {
       setLoading(false);
     }
   }
 
-  async function exportMeepBundleWord() {
-    setLoading(true, "Menyiapkan Paket 1 Set Word", "");
+  async function exportMeepBundleWord(opts) {
+    if (!isManagerRole()) return toast("Akses dibatasi", "Unduh laporan hanya tersedia untuk Admin atau Supervisor.", "warn");
+    setLoading(true, "Menyiapkan dokumen Word", "");
     try {
-      const { html } = await buildMeepFullBundleDoc();
+      const { html, countSheets } = await buildMeepFullBundleDoc(opts || state.lastMeepPrintOpts);
+      if (!countSheets) return toast("Tidak ada data", "Tidak ada bagian laporan yang dipilih.", "warn");
       const doc = '<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:"Plus Jakarta Sans",Arial,sans-serif;font-size:10px;color:#111}table{border-collapse:collapse;width:100%;margin-bottom:8px}th,td{border:1px solid #999;padding:4px 5px;text-align:left;vertical-align:top}th{background:#7d1022;color:#fff}.report-mini-img{width:54px;height:38px;object-fit:cover}.print-sheet-break{page-break-after:always}</style></head><body>' + html + '</body></html>';
       const blob = new Blob(["\ufeff", doc], { type: "application/msword;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "Paket_Satu_Set_MEEP_OJK_DIY_" + toLocalIso() + ".doc";
+      a.download = "Laporan_MEEP_OJK_DIY_" + toLocalIso() + ".doc";
       a.click();
       URL.revokeObjectURL(url);
-      toast("Paket Word diunduh", "Dokumen satu set siap dibuka di Microsoft Word.", "ok");
+      toast("Dokumen Word diunduh", "Siap dibuka di Microsoft Word.", "ok");
     } finally {
       setLoading(false);
     }
   }
 
   async function buildDbrBatch100Html() {
-    const { data, error } = await state.sb.rpc("ambil_dbr_massal_100_simetri", { p_kode_ruangan: null });
-    if (error) throw error;
-    const rooms = Array.isArray(data) ? data : [];
+    const manualCodes = Array.isArray(state.dbrBatchSelected) ? state.dbrBatchSelected.filter(Boolean) : [];
+    let rooms = [];
+    if (manualCodes.length) {
+      const { data: asetRows, error: asetErr } = await state.sb
+        .from("aset")
+        .select("kode_ruangan,kode_inventaris,nama_aset,tahun_perolehan,kondisi,pengguna_aset,status_opname")
+        .in("kode_ruangan", manualCodes)
+        .eq("aktif", true)
+        .order("kode_inventaris", { ascending: true });
+      if (asetErr) throw asetErr;
+      const byRoom = {};
+      (asetRows || []).forEach((a) => {
+        if (!byRoom[a.kode_ruangan]) byRoom[a.kode_ruangan] = [];
+        byRoom[a.kode_ruangan].push(a);
+      });
+      rooms = manualCodes.map((kode) => {
+        const meta = state.rooms.find((r) => r.kode === kode) || { kode, nama: kode, penanggung_jawab: "-", jabatan_pj: "", persentase: 0 };
+        const aset = byRoom[kode] || [];
+        return {
+          kode: meta.kode,
+          nama: meta.nama,
+          penanggung_jawab: meta.penanggung_jawab || "-",
+          jabatan_pj: meta.jabatan_pj || "",
+          total_aset: aset.length,
+          persentase: Number(meta.persentase || 0),
+          aset
+        };
+      });
+    } else {
+      const { data, error } = await state.sb.rpc("ambil_dbr_massal_100_simetri", { p_kode_ruangan: null });
+      if (error) throw error;
+      rooms = Array.isArray(data) ? data : [];
+    }
     if (!rooms.length) return { html: "", count: 0 };
     const yr = new Date().getFullYear();
     const coverHtml =
@@ -4735,25 +4928,26 @@
           '<div>' +
             '<div style="font-size:10px;font-weight:700;color:#7d1022;letter-spacing:0.06em">OTORITAS JASA KEUANGAN</div>' +
             '<h2 style="text-align:left;margin:1px 0;font-size:14px">KANTOR OJK DAERAH ISTIMEWA YOGYAKARTA</h2>' +
-            '<div style="font-size:10.5px;color:#52525b">REKAPITULASI CETAK MASSAL DBR RUANGAN 100% TERVERIFIKASI</div>' +
+            '<div style="font-size:10.5px;color:#52525b">REKAPITULASI CETAK MASSAL DAFTAR BARANG RUANGAN (DBR)</div>' +
           '</div>' +
         '</div>' +
-        '<div class="dbr-meta"><div><div><strong>Total Ruangan 100%:</strong> ' + rooms.length + ' ruangan</div><div><strong>Tanggal Cetak:</strong> ' + esc(localDateWib(new Date())) + '</div></div></div>' +
+        '<div class="dbr-meta"><div><div><strong>Jumlah Ruangan:</strong> ' + rooms.length + ' ruangan</div><div><strong>Tanggal Cetak:</strong> ' + esc(localDateWib(new Date())) + '</div></div></div>' +
         '<table class="dbr-table"><thead><tr><th>No</th><th>Kode</th><th>Nama Ruangan</th><th>Total Aset</th><th>Progres</th><th>Nomor DBR</th></tr></thead><tbody>' +
-          rooms.map((r, i) => '<tr><td style="text-align:center">' + (i + 1) + '</td><td>' + esc(r.kode) + '</td><td><strong>' + esc(r.nama) + '</strong></td><td style="text-align:center">' + Number(r.total_aset || 0) + '</td><td style="text-align:center"><strong>100%</strong></td><td>DBR-' + esc(r.kode) + '-' + yr + '</td></tr>').join("") +
+          rooms.map((r, i) => '<tr><td style="text-align:center">' + (i + 1) + '</td><td>' + esc(r.kode) + '</td><td><strong>' + esc(r.nama) + '</strong></td><td style="text-align:center">' + Number(r.total_aset || 0) + '</td><td style="text-align:center"><strong>' + Number(r.persentase || 0) + '%</strong></td><td>DBR-' + esc(r.kode) + '-' + yr + '</td></tr>').join("") +
         '</tbody></table>' +
       '</article>';
-    const pages = rooms.map((r) => buildDbrPaperHtml(r, Array.isArray(r.aset) ? r.aset : [], "DBR-" + r.kode + "-" + yr, 100));
+    const pages = rooms.map((r) => buildDbrPaperHtml(r, Array.isArray(r.aset) ? r.aset : [], "DBR-" + r.kode + "-" + yr, Number(r.persentase || 0)));
     return { html: coverHtml + pages.join(""), count: rooms.length };
   }
 
   async function openDbrBatch100Preview() {
-    setLoading(true, "Menyiapkan pratinjau DBR Massal 100%", "");
+    if (!isManagerRole()) return toast("Akses dibatasi", "Cetak DBR hanya untuk Admin atau Supervisor.", "warn");
+    setLoading(true, "Menyiapkan pratinjau DBR Massal", "");
     try {
       const { html, count } = await buildDbrBatch100Html();
-      if (!count) return toast("Belum ada ruangan 100%", "Selesaikan verifikasi ruangan hingga 100% terlebih dahulu.", "warn");
+      if (!count) return toast("Belum ada ruangan dipilih", "Centang ruangan atau selesaikan verifikasi hingga 100%.", "warn");
       openModal(
-        "Pratinjau Cetak Massal DBR (" + count + " Ruangan 100%)",
+        "Pratinjau Cetak Massal DBR (" + count + " Ruangan)",
         "Setiap ruangan dicetak pada halaman A4 terpisah lengkap dengan Kop OJK dan QR verifikasi.",
         '<div style="max-height:64vh;overflow:auto;background:#e4e4e7;padding:10px;border-radius:8px;display:grid;gap:12px">' + html + '</div>',
         '<button type="button" class="btn btn-soft" data-action="close-modal">Tutup</button>' +
@@ -4767,12 +4961,13 @@
   }
 
   async function printDbrBatch100() {
-    setLoading(true, "Menyiapkan PDF Massal DBR 100%", "");
+    if (!isManagerRole()) return toast("Akses dibatasi", "Cetak DBR hanya untuk Admin atau Supervisor.", "warn");
+    setLoading(true, "Menyiapkan PDF Massal DBR", "");
     try {
       const { html, count } = await buildDbrBatch100Html();
-      if (!count) return toast("Belum ada ruangan 100%", "Belum ada ruangan yang mencapai 100% terverifikasi.", "warn");
-      $("printArea").innerHTML = html;
-      setTimeout(() => window.print(), 250);
+      if (!count) return toast("Belum ada ruangan dipilih", "Centang ruangan atau selesaikan verifikasi hingga 100%.", "warn");
+      closeModal();
+      await waitAndPrint(html);
     } catch (err) {
       toast("Gagal cetak DBR Massal", err.message, "danger");
     } finally {
@@ -5311,6 +5506,13 @@
         const idx = Number(e.target.getAttribute("data-media-kat"));
         if (state.mediaStaging[idx]) state.mediaStaging[idx].kategori = e.target.value;
       }
+      else if (e.target.hasAttribute("data-dbr-check")) {
+        const code = e.target.getAttribute("data-dbr-check");
+        const set = new Set(state.dbrBatchSelected || []);
+        if (e.target.checked) set.add(code); else set.delete(code);
+        state.dbrBatchSelected = Array.from(set);
+        render(false);
+      }
     });
 
     document.addEventListener("click", async (e) => {
@@ -5402,6 +5604,11 @@
         return;
       }
       if (action === "open-dbr-room") return openDbrRoom(target.getAttribute("data-code"));
+      if (action === "dbr-select-100") {
+        state.dbrBatchSelected = state.rooms.filter((r) => Number(r.persentase || 0) >= 100).map((r) => r.kode);
+        return render(false);
+      }
+      if (action === "dbr-clear-select") { state.dbrBatchSelected = []; return render(false); }
       if (action === "open-dbr-batch-preview") return openDbrBatch100Preview();
       if (action === "print-dbr-batch-100") return printDbrBatch100();
       if (action === "edit-dbr-signers") return openEditDbrSignersModal();
@@ -5446,6 +5653,16 @@
       if (action === "edit-laporan") return openLaporanKerjaModal(target.getAttribute("data-id"));
       if (action === "open-review-laporan") return openReviewLaporanModal(target.getAttribute("data-id"), target.getAttribute("data-mode"));
       if (action === "edit-meep-inspeksi") return openEditMeepInspeksiModal(target.getAttribute("data-id"));
+      if (action === "open-meep-print-builder") return openMeepPrintBuilderModal();
+      if (action === "meep-pb-all") {
+        document.querySelectorAll('#meepPrintBuilderBox input[type="checkbox"]').forEach((c) => { c.checked = true; });
+        return;
+      }
+      if (action === "meep-pb-none") {
+        document.querySelectorAll('#meepPrintBuilderBox input[type="checkbox"]').forEach((c) => { c.checked = false; });
+        return;
+      }
+      if (action === "meep-pb-run") return runMeepPrintBuilder(target.getAttribute("data-mode"));
       if (action === "open-meep-bundle-preview") return openMeepBundlePreview();
       if (action === "print-meep-bundle") return printMeepBundlePdf();
       if (action === "export-meep-bundle-word") return exportMeepBundleWord();
