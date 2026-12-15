@@ -1363,16 +1363,40 @@
             '<div><h3 style="margin:0;font-size:15px">Kamera Barcode</h3><p style="margin:2px 0 0;font-size:12px;color:var(--ink-muted)">' + (isRoomLocked ? "Mendeteksi aset sesuai & mutasi ruangan." : "Langsung scan barang apa saja tanpa pilih ruangan.") + '</p></div>' +
             '<span class="badge ' + (navigator.onLine ? "badge-ok" : "badge-warn") + '">' + (navigator.onLine ? "Online" : "Offline") + '</span>' +
           '</div>' +
+          '<div class="scan-live-bar">' +
+            '<span id="scanLiveStatus">' + (scanner.active ? '<span class="live-dot">Kamera Aktif</span>' : 'Siap memindai · QR &amp; Barcode 1D/2D') + '</span>' +
+            '<span id="scanLensLabel" class="mono" style="font-size:10px">' + esc((scanner.cameras && scanner.cameras[scanner.cameraIdx] && scanner.cameras[scanner.cameraIdx].label ? scanner.cameras[scanner.cameraIdx].label.slice(0, 22) : (scanner.facingMode === "user" ? "Kamera Depan" : "Kamera Belakang"))) + '</span>' +
+          '</div>' +
           '<div class="camera-stage" data-action="refocus-camera">' +
             '<div id="qrReader"></div>' +
-            (!scanner.active ? '<div class="camera-placeholder" id="cameraPlaceholder"><p>Ketuk Kamera untuk mulai memindai QR / Barcode.</p></div>' : '') +
+            (!scanner.active ? '<div class="camera-placeholder" id="cameraPlaceholder"><p>Ketuk kartu <strong>Kamera</strong> di bawah untuk mulai memindai QR / Barcode aset.</p></div>' : '') +
           '</div>' +
-          '<div class="scan-controls-grid">' +
-            '<button id="scanToggleBtn" type="button" class="btn btn-primary btn-sm" data-action="toggle-camera">' + (scanner.active ? "Stop" : "Kamera") + '</button>' +
-            '<button type="button" class="btn btn-outline btn-sm" data-action="switch-camera">Lensa</button>' +
-            '<button type="button" class="btn btn-outline btn-sm" data-action="toggle-torch">Senter</button>' +
-            '<button type="button" class="btn btn-outline btn-sm" data-action="refocus-camera">Fokus</button>' +
-            '<button type="button" class="btn btn-soft btn-sm" data-action="open-manual-scan">Manual</button>' +
+          '<div class="scan-card-grid">' +
+            '<button id="scanToggleBtn" type="button" class="scan-mini-card primary" data-action="toggle-camera">' +
+              '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>' +
+              '<strong id="scanToggleTitle">' + (scanner.active ? "Stop" : "Kamera") + '</strong>' +
+              '<span id="scanToggleSub">' + (scanner.active ? "Matikan" : "Mulai scan") + '</span>' +
+            '</button>' +
+            '<button type="button" class="scan-mini-card" data-action="switch-camera">' +
+              '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/><path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5"/><circle cx="12" cy="12" r="3"/><path d="m18 22-3-3 3-3"/><path d="m6 2 3 3-3 3"/></svg>' +
+              '<strong>Lensa</strong>' +
+              '<span>Ganti kamera</span>' +
+            '</button>' +
+            '<button id="scanTorchBtn" type="button" class="scan-mini-card' + (scanner.torchOn ? " is-on" : "") + '" data-action="toggle-torch">' +
+              '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>' +
+              '<strong>Senter</strong>' +
+              '<span>Lampu flash</span>' +
+            '</button>' +
+            '<button type="button" class="scan-mini-card" data-action="refocus-camera">' +
+              '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/></svg>' +
+              '<strong>Fokus</strong>' +
+              '<span>Ketuk tajam</span>' +
+            '</button>' +
+            '<button type="button" class="scan-mini-card" data-action="open-manual-scan">' +
+              '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></svg>' +
+              '<strong>Manual</strong>' +
+              '<span>Ketik kode</span>' +
+            '</button>' +
           '</div>' +
           '<div id="scanZoomWrap">' +
           (scanner.active && scanner.hasZoom
@@ -1442,7 +1466,9 @@
         '<tbody>' +
           (filteredIssues.length
             ? filteredIssues.map((x) => {
-                const badgeCls = x.status === "disetujui" ? "badge-ok" : x.status === "ditolak" ? "badge-danger" : "badge-warn";
+                const badgeCls = x.status === "disetujui" ? "badge-ok" : x.status === "ditolak" ? "badge-danger" : x.status === "dibatalkan" ? "" : "badge-warn";
+                const canEdit = x.status !== "dibatalkan" && (isReviewer || (x.diajukan_oleh_id === state.user.id && x.status === "diajukan"));
+                const canCancel = (x.status === "diajukan" && (isReviewer || x.diajukan_oleh_id === state.user.id)) || (x.status === "disetujui" && isReviewer);
                 return (
                   '<tr>' +
                     '<td><strong>' + esc(x.jenis) + '</strong><br><span style="font-size:11px;color:var(--ink-muted)">' + esc(localDateWib(x.waktu_diajukan)) + '</span></td>' +
@@ -1455,7 +1481,9 @@
                         (isReviewer && x.status === "diajukan"
                           ? '<button type="button" class="btn btn-ok btn-sm" data-action="validate-issue" data-id="' + esc(x.id) + '" data-decision="disetujui">Setujui</button>' +
                             '<button type="button" class="btn btn-danger btn-sm" data-action="validate-issue" data-id="' + esc(x.id) + '" data-decision="ditolak">Tolak</button>'
-                          : '<span style="font-size:12px;color:var(--ink-muted)">' + esc(x.divalidasi_oleh_nama || "-") + '</span>') +
+                          : '') +
+                        (canEdit ? '<button type="button" class="btn btn-outline btn-sm" data-action="edit-issue" data-id="' + esc(x.id) + '">Edit</button>' : '') +
+                        (canCancel ? '<button type="button" class="btn btn-warn btn-sm" data-action="cancel-issue" data-id="' + esc(x.id) + '">' + (x.status === "disetujui" ? "Batalkan &amp; Balik" : "Batalkan") + '</button>' : '') +
                         (isReviewer ? '<button type="button" class="btn btn-danger btn-sm" data-action="open-hard-delete" data-entity="pengajuan" data-id="' + esc(x.id) + '" data-label="' + esc(x.jenis + ' - ' + x.nama_aset) + '">Hapus</button>' : '') +
                       '</div>' +
                     '</td>' +
@@ -1469,7 +1497,9 @@
       '<div class="mobile-card-list">' +
         (filteredIssues.length
           ? filteredIssues.map((x) => {
-              const badgeCls = x.status === "disetujui" ? "badge-ok" : x.status === "ditolak" ? "badge-danger" : "badge-warn";
+              const badgeCls = x.status === "disetujui" ? "badge-ok" : x.status === "ditolak" ? "badge-danger" : x.status === "dibatalkan" ? "" : "badge-warn";
+              const canEdit = x.status !== "dibatalkan" && (isReviewer || (x.diajukan_oleh_id === state.user.id && x.status === "diajukan"));
+              const canCancel = (x.status === "diajukan" && (isReviewer || x.diajukan_oleh_id === state.user.id)) || (x.status === "disetujui" && isReviewer);
               return (
                 '<div class="m-card">' +
                   '<div class="m-card-top">' +
@@ -1479,15 +1509,15 @@
                   '</div>' +
                   '<p class="m-card-sub">Oleh: ' + esc(x.diajukan_oleh_nama) + ' · ' + esc(localDateWib(x.waktu_diajukan)) + (x.catatan ? ' · ' + esc(x.catatan) : '') + '</p>' +
                   (x.divalidasi_oleh_nama ? '<p class="m-card-sub">Validator: <strong>' + esc(x.divalidasi_oleh_nama) + '</strong>' + (x.catatan_validator ? ' (' + esc(x.catatan_validator) + ')' : '') + '</p>' : '') +
-                  (isReviewer
-                    ? '<div class="row-actions">' +
-                        (x.status === "diajukan"
-                          ? '<button type="button" class="btn btn-ok btn-sm" data-action="validate-issue" data-id="' + esc(x.id) + '" data-decision="disetujui">Setujui</button>' +
-                            '<button type="button" class="btn btn-danger btn-sm" data-action="validate-issue" data-id="' + esc(x.id) + '" data-decision="ditolak">Tolak</button>'
-                          : '') +
-                        '<button type="button" class="btn btn-danger btn-sm" data-action="open-hard-delete" data-entity="pengajuan" data-id="' + esc(x.id) + '" data-label="' + esc(x.jenis + ' - ' + x.nama_aset) + '">Hapus</button>' +
-                      '</div>'
-                    : '') +
+                  '<div class="row-actions">' +
+                    (isReviewer && x.status === "diajukan"
+                      ? '<button type="button" class="btn btn-ok btn-sm" data-action="validate-issue" data-id="' + esc(x.id) + '" data-decision="disetujui">Setujui</button>' +
+                        '<button type="button" class="btn btn-danger btn-sm" data-action="validate-issue" data-id="' + esc(x.id) + '" data-decision="ditolak">Tolak</button>'
+                      : '') +
+                    (canEdit ? '<button type="button" class="btn btn-outline btn-sm" data-action="edit-issue" data-id="' + esc(x.id) + '">Edit</button>' : '') +
+                    (canCancel ? '<button type="button" class="btn btn-warn btn-sm" data-action="cancel-issue" data-id="' + esc(x.id) + '">' + (x.status === "disetujui" ? "Batalkan &amp; Balik" : "Batalkan") + '</button>' : '') +
+                    (isReviewer ? '<button type="button" class="btn btn-danger btn-sm" data-action="open-hard-delete" data-entity="pengajuan" data-id="' + esc(x.id) + '" data-label="' + esc(x.jenis + ' - ' + x.nama_aset) + '">Hapus</button>' : '') +
+                  '</div>' +
                 '</div>'
               );
             }).join("")
@@ -1510,7 +1540,7 @@
         '</div>' +
       '</div>' +
       '<div class="pill-rail" style="margin-bottom:12px">' +
-        [["", "Semua (" + state.issues.length + ")"], ["diajukan", "Menunggu (" + pendingCount + ")"], ["disetujui", "Disetujui"], ["ditolak", "Ditolak"]].map((f) =>
+        [["", "Semua (" + state.issues.length + ")"], ["diajukan", "Menunggu (" + pendingCount + ")"], ["disetujui", "Disetujui"], ["ditolak", "Ditolak"], ["dibatalkan", "Dibatalkan"]].map((f) =>
           '<button type="button" class="chip-btn' + (filterSt === f[0] ? " active" : "") + '" data-action="issue-filter" data-val="' + f[0] + '">' + f[1] + '</button>'
         ).join("") +
       '</div>' +
@@ -2299,10 +2329,33 @@
     }
 
     if (tab === "kelola" && isMgr) {
-      return (
-        subTabs +
+      const catCards =
         '<div class="section-head" style="margin-top:0">' +
-          '<div><h2>Kelola Titik &amp; Perangkat MEEP</h2><p>' + pts.length + ' titik terdaftar</p></div>' +
+          '<div><h3 style="margin:0;font-size:14.5px">Formulir &amp; Komponen Ceklis MEEP</h3><p style="margin:2px 0 0;font-size:12px;color:var(--ink-muted)">Tambah, ubah, atau kurangi parameter ceklis. Laporan otomatis menyesuaikan.</p></div>' +
+          '<button type="button" class="btn btn-primary btn-sm" data-action="open-meep-cat-editor" data-kode="">+ Formulir Baru</button>' +
+        '</div>' +
+        '<div class="grid g2">' +
+          cats.map((c) => {
+            const cnt = Array.isArray(c.parameter_schema) ? c.parameter_schema.length : 0;
+            return (
+              '<div class="card" style="box-shadow:none">' +
+                '<div class="row-actions" style="justify-content:space-between">' +
+                  '<span class="mono" style="font-size:11px;font-weight:700;color:var(--accent)">' + esc(c.kode) + '</span>' +
+                  '<span class="badge badge-info">' + cnt + ' item · ' + esc(c.sub_modul) + '</span>' +
+                '</div>' +
+                '<h4 style="margin:6px 0 4px;font-size:13.5px">' + esc(c.nama) + '</h4>' +
+                '<p style="margin:0 0 8px;font-size:11.5px;color:var(--ink-muted)">Frekuensi: ' + esc(c.frekuensi) + '</p>' +
+                '<div class="row-actions">' +
+                  '<button type="button" class="btn btn-outline btn-sm" data-action="open-meep-cat-editor" data-kode="' + esc(c.kode) + '">Edit Komponen (' + cnt + ')</button>' +
+                '</div>' +
+              '</div>'
+            );
+          }).join("") +
+        '</div>';
+
+      const pointCards =
+        '<div class="section-head" style="margin-top:0">' +
+          '<div><h3 style="margin:0;font-size:14.5px">Daftar Titik &amp; Perangkat</h3><p style="margin:2px 0 0;font-size:12px;color:var(--ink-muted)">' + pts.length + ' titik terdaftar</p></div>' +
           '<div class="row-actions">' +
             '<button type="button" class="btn btn-outline btn-sm" data-action="open-meep-qr-gen">Cetak Semua QR</button>' +
             '<button type="button" class="btn btn-primary btn-sm" data-action="open-new-meep-point">+ Tambah Titik</button>' +
@@ -2310,7 +2363,7 @@
         '</div>' +
         '<div class="grid g2">' +
           pts.map((p) =>
-            '<div class="card">' +
+            '<div class="card" style="box-shadow:none">' +
               '<div class="row-actions" style="justify-content:space-between">' +
                 '<span class="mono" style="font-size:11.5px;font-weight:700;color:var(--accent)">' + esc(p.kode_barcode) + '</span>' +
                 '<span class="badge ' + (p.aktif ? "badge-ok" : "badge-danger") + '">' + (p.aktif ? "Aktif" : "Nonaktif") + '</span>' +
@@ -2324,7 +2377,12 @@
               '</div>' +
             '</div>'
           ).join("") +
-        '</div>'
+        '</div>';
+
+      return (
+        subTabs +
+        collapseWrap("Kelola Formulir & Komponen Ceklis (SPV / Admin)", '<span class="badge badge-info">' + cats.length + ' formulir</span>', catCards, true) +
+        collapseWrap("Kelola Titik & Perangkat MEEP", '<span class="badge badge-info">' + pts.length + ' titik</span>', pointCards, false)
       );
     }
 
@@ -2553,7 +2611,7 @@
       }
       return (
         groupHtml +
-        '<div class="field"><label for="mparam_' + esc(f.key) + '">' + esc(f.label) + (f.min !== undefined ? ' (' + f.min + ' - ' + f.max + ')' : '') + '</label>' +
+        '<div class="field"><label for="mparam_' + esc(f.key) + '">' + esc(f.label) + (f.satuan ? ' (' + esc(f.satuan) + ')' : '') + (f.min !== undefined ? ' [' + f.min + '-' + f.max + ']' : '') + '</label>' +
           '<input id="mparam_' + esc(f.key) + '" data-meep-param="' + esc(f.key) + '" class="control" type="' + (f.type === "number" ? "number" : "text") + '" step="any" placeholder="Isi nilai...">' +
         '</div>'
       );
@@ -2823,8 +2881,19 @@
   }
 
   function updateScannerControlsDom() {
-    const btn = $("scanToggleBtn");
-    if (btn) btn.textContent = scanner.active ? "Stop" : "Kamera";
+    const tTitle = $("scanToggleTitle");
+    const tSub = $("scanToggleSub");
+    if (tTitle) tTitle.textContent = scanner.active ? "Stop" : "Kamera";
+    if (tSub) tSub.textContent = scanner.active ? "Matikan" : "Mulai scan";
+    const torchBtn = $("scanTorchBtn");
+    if (torchBtn) torchBtn.classList.toggle("is-on", Boolean(scanner.active && scanner.torchOn));
+    const st = $("scanLiveStatus");
+    if (st) st.innerHTML = scanner.active ? '<span class="live-dot">Kamera Aktif</span>' : 'Siap memindai · QR &amp; Barcode 1D/2D';
+    const lens = $("scanLensLabel");
+    if (lens) {
+      const curCam = scanner.cameras && scanner.cameras[scanner.cameraIdx];
+      lens.textContent = curCam && curCam.label ? curCam.label.slice(0, 22) : (scanner.facingMode === "user" ? "Kamera Depan" : "Kamera Belakang");
+    }
     const ph = $("cameraPlaceholder");
     if (ph) ph.classList.toggle("hidden", scanner.active);
     const zw = $("scanZoomWrap");
@@ -2890,8 +2959,23 @@
         }
       } catch (_) {}
 
-      scanner.instance = new window.Html5Qrcode("qrReader", { experimentalFeatures: { useBarCodeDetectorIfSupported: true } });
-      const scanCfg = { fps: 12, qrbox: { width: 230, height: 175 }, aspectRatio: 1.333, disableFlip: false };
+      const fmt = window.Html5QrcodeSupportedFormats;
+      const supportedFormats = fmt
+        ? [fmt.QR_CODE, fmt.CODE_128, fmt.CODE_39, fmt.EAN_13, fmt.EAN_8, fmt.ITF, fmt.CODABAR, fmt.DATA_MATRIX].filter((x) => x !== undefined)
+        : undefined;
+      scanner.instance = new window.Html5Qrcode("qrReader", {
+        formatsToSupport: supportedFormats,
+        experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+      });
+      const scanCfg = {
+        fps: 12,
+        qrbox: (vw, vh) => ({
+          width: Math.max(170, Math.min(280, Math.round(vw * 0.78))),
+          height: Math.max(125, Math.min(195, Math.round(vh * 0.58)))
+        }),
+        aspectRatio: 1.333,
+        disableFlip: false
+      };
       const targets = [];
       if (chosenId) targets.push(chosenId);
       targets.push({ facingMode: scanner.facingMode });
@@ -2909,6 +2993,12 @@
         }
       }
       if (!started) throw lastErr || new Error("Kamera tidak tersedia.");
+
+      const vid = document.querySelector("#qrReader video");
+      if (vid) {
+        vid.setAttribute("playsinline", "true");
+        vid.muted = true;
+      }
 
       scanner.active = true;
       await syncCameraCapabilities();
@@ -2956,8 +3046,10 @@
     try {
       scanner.torchOn = !scanner.torchOn;
       await scanner.instance.applyVideoConstraints({ advanced: [{ torch: scanner.torchOn }] });
+      updateScannerControlsDom();
     } catch (_) {
       scanner.torchOn = false;
+      updateScannerControlsDom();
       toast("Senter tidak didukung", "", "warn");
     }
   }
@@ -3777,6 +3869,115 @@
       toast("Pengajuan " + decision, decision === "disetujui" ? "Data aset & DBR ruangan telah diperbarui." : "", decision === "disetujui" ? "ok" : "warn");
     } catch (err) {
       toast("Gagal", err.message, "danger");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function openEditIssueModal(id) {
+    const req = (state.issues || []).find((x) => String(x.id) === String(id));
+    if (!req) return;
+    const jenisOpts = ["Aset Rusak", "Perpindahan Aset", "Aset Tidak Ditemukan", "Koreksi Data", "Penghapusan", "Aset Baru"];
+    const roomOpts = state.rooms.map((r) => '<option value="' + esc(r.kode) + '"' + (r.kode === req.kode_ruangan_tujuan ? " selected" : "") + '>' + esc(r.nama) + ' (' + esc(r.kode) + ')</option>').join("");
+    openModal(
+      "Edit Pengajuan / Mutasi Aset",
+      req.nama_aset + " (" + (req.kode_inventaris || "-") + ") · Status: " + req.status,
+      '<form id="editIssueForm" data-id="' + esc(id) + '">' +
+        '<div class="form-grid">' +
+          '<div class="field"><label for="eiJenis">Jenis Pengajuan</label><select id="eiJenis" class="control">' +
+            jenisOpts.map((j) => '<option' + (j === req.jenis ? " selected" : "") + '>' + j + '</option>').join("") +
+          '</select></div>' +
+          '<div class="field"><label for="eiKondisi">Kondisi Aktual</label><select id="eiKondisi" class="control">' +
+            ["Baik", "Rusak Ringan", "Rusak Berat", "Tidak Ditemukan"].map((k) => '<option' + (k === req.kondisi_aktual ? " selected" : "") + '>' + k + '</option>').join("") +
+          '</select></div>' +
+          '<div class="field span2"><label for="eiRuang">Ruang Tujuan (jika Perpindahan Aset)</label><select id="eiRuang" class="control"><option value="">-- Tetap / Tidak Pindah --</option>' + roomOpts + '</select></div>' +
+          '<div class="field span2"><label for="eiCatatan">Catatan</label><textarea id="eiCatatan" class="control" required>' + esc(req.catatan || "") + '</textarea></div>' +
+        '</div>' +
+        (req.status === "disetujui" ? '<p style="font-size:12px;color:var(--warn);margin:8px 0 0">Pengajuan ini sudah disetujui. Mengubah ruang tujuan atau kondisi akan langsung menyinkronkan master aset dan DBR.</p>' : '') +
+        '<div class="modal-foot"><button type="button" class="btn btn-soft" data-action="close-modal">Batal</button><button type="submit" class="btn btn-primary">Simpan Perubahan</button></div>' +
+      '</form>'
+    );
+  }
+
+  async function handleEditIssueSubmit(e) {
+    e.preventDefault();
+    const id = e.target.getAttribute("data-id");
+    const req = (state.issues || []).find((x) => String(x.id) === String(id));
+    const jenis = $("eiJenis").value;
+    const tujuan = $("eiRuang").value;
+    const kondisi = $("eiKondisi").value;
+    const catatan = $("eiCatatan").value.trim();
+    if (jenis === "Perpindahan Aset" && !tujuan) return toast("Ruang tujuan wajib", "Pilih Ruang Tujuan.", "warn");
+    setLoading(true, "Menyimpan perubahan pengajuan", "");
+    try {
+      const { error } = await state.sb.rpc("ubah_pengajuan_simetri", {
+        p_pengajuan_id: id,
+        p_jenis: jenis,
+        p_kode_ruangan_tujuan: tujuan,
+        p_kondisi_aktual: kondisi,
+        p_catatan: catatan
+      });
+      if (error) throw error;
+      closeModal();
+      const tasks = [loadIssues(), loadSummary(), loadRooms()];
+      if (req && req.kode_ruangan_asal) tasks.push(loadRoomAssets(req.kode_ruangan_asal));
+      if (req && req.kode_ruangan_tujuan) tasks.push(loadRoomAssets(req.kode_ruangan_tujuan));
+      if (tujuan && tujuan !== (req && req.kode_ruangan_tujuan)) tasks.push(loadRoomAssets(tujuan));
+      await Promise.allSettled(tasks);
+      if (state.dbrActiveRoom) state.dbrAssets = state.roomAssets[state.dbrActiveRoom] || await loadRoomAssets(state.dbrActiveRoom);
+      render(false);
+      toast("Pengajuan diperbarui", req && req.status === "disetujui" ? "Master aset & DBR disinkronkan." : "", "ok");
+    } catch (err) {
+      toast("Gagal ubah pengajuan", err.message, "danger");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function openCancelIssueModal(id) {
+    const req = (state.issues || []).find((x) => String(x.id) === String(id));
+    if (!req) return;
+    const isApproved = req.status === "disetujui";
+    openModal(
+      isApproved ? "Batalkan & Kembalikan Aset ke Semula" : "Batalkan Pengajuan",
+      req.jenis + " · " + req.nama_aset,
+      '<form id="cancelIssueForm" data-id="' + esc(id) + '">' +
+        '<div class="m-card" style="margin-bottom:12px">' +
+          '<p class="m-card-title">' + esc(req.nama_aset) + ' (' + esc(req.kode_inventaris || "-") + ')</p>' +
+          '<p class="m-card-sub">Ruang Asal: <strong>' + esc(req.kode_ruangan_asal || "-") + '</strong> · Tujuan: <strong>' + esc(req.kode_ruangan_tujuan || "-") + '</strong></p>' +
+        '</div>' +
+        (isApproved
+          ? '<p style="font-size:12px;color:var(--danger);margin:0 0 10px"><strong>Perhatian:</strong> Membatalkan pengajuan yang sudah disetujui akan otomatis mengembalikan ruangan/kondisi aset ke keadaan semula dan menyesuaikan DBR kedua ruangan.</p>'
+          : '') +
+        '<div class="field"><label for="ciAlasan">Alasan Pembatalan (Wajib)</label><textarea id="ciAlasan" class="control" required placeholder="Contoh: Salah pilih ruangan / aset tetap di ruangan semula..."></textarea></div>' +
+        '<div class="modal-foot"><button type="button" class="btn btn-soft" data-action="close-modal">Tutup</button><button type="submit" class="btn btn-danger">' + (isApproved ? "Batalkan &amp; Kembalikan Aset" : "Batalkan Pengajuan") + '</button></div>' +
+      '</form>'
+    );
+  }
+
+  async function handleCancelIssueSubmit(e) {
+    e.preventDefault();
+    const id = e.target.getAttribute("data-id");
+    const req = (state.issues || []).find((x) => String(x.id) === String(id));
+    const alasan = ($("ciAlasan").value || "").trim();
+    if (!alasan) return toast("Alasan wajib", "Isi alasan pembatalan.", "warn");
+    setLoading(true, "Membatalkan & menyinkronkan DBR", "");
+    try {
+      const { data, error } = await state.sb.rpc("batalkan_pengajuan_simetri", {
+        p_pengajuan_id: id,
+        p_alasan: alasan
+      });
+      if (error) throw error;
+      closeModal();
+      const tasks = [loadIssues(), loadSummary(), loadRooms()];
+      if (req && req.kode_ruangan_asal) tasks.push(loadRoomAssets(req.kode_ruangan_asal));
+      if (req && req.kode_ruangan_tujuan) tasks.push(loadRoomAssets(req.kode_ruangan_tujuan));
+      await Promise.allSettled(tasks);
+      if (state.dbrActiveRoom) state.dbrAssets = state.roomAssets[state.dbrActiveRoom] || await loadRoomAssets(state.dbrActiveRoom);
+      render(false);
+      toast("Pengajuan dibatalkan", data && data.reverted ? "Aset dan DBR telah dikembalikan ke posisi semula." : "", "ok");
+    } catch (err) {
+      toast("Gagal membatalkan", err.message, "danger");
     } finally {
       setLoading(false);
     }
@@ -4986,7 +5187,7 @@
       }
     });
     const row1 = '<tr>' + leadHtml + groups.map((g) => '<th colspan="' + g.count + '">' + esc(g.name) + '</th>').join("") + trailHtml + '</tr>';
-    const row2 = '<tr>' + schema.map((f) => '<th>' + esc(f.label) + '</th>').join("") + '</tr>';
+    const row2 = '<tr>' + schema.map((f) => '<th>' + esc(f.label) + (f.satuan ? '<br><span style="font-size:7px;font-weight:500">(' + esc(f.satuan) + ')</span>' : '') + '</th>').join("") + '</tr>';
     return row1 + row2;
   }
 
@@ -5193,13 +5394,81 @@
     }
 
     let sheetNo = 1;
-    MEEP_SHEET_ORDER.forEach((kode) => {
+    const extraCats = (state.meepCategories || []).map((c) => c.kode).filter((k) => !MEEP_SHEET_ORDER.includes(k));
+    const orderedSheets = MEEP_SHEET_ORDER.concat(extraCats);
+
+    orderedSheets.forEach((kode) => {
       if (allowedSheets && !allowedSheets.has(kode)) return;
       const rows = byCat[kode] || [];
       if (!rows.length) return;
       const catObj = (state.meepCategories || []).find((c) => c.kode === kode);
       const schema = catObj && Array.isArray(catObj.parameter_schema) ? catObj.parameter_schema : [];
       const isBnrp = catObj && catObj.sub_modul === "fasilitas";
+      const isMatrix = kode === "PLN" || schema.length >= 12;
+
+      if (isMatrix && schema.length) {
+        const chunkSize = 8;
+        const totalChunks = Math.ceil(rows.length / chunkSize);
+        for (let ci = 0; ci < totalChunks; ci++) {
+          const chunk = rows.slice(ci * chunkSize, (ci + 1) * chunkSize);
+          const colHeads = chunk.map((r) => {
+            const d = new Date(r.dibuat_pada);
+            const tglStr = isNaN(d.getTime()) ? "-" : d.toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit", year: "2-digit" });
+            const jamStr = isNaN(d.getTime()) ? "" : d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+            return '<th style="text-align:center">' + esc(tglStr) + '<br><span style="font-size:6.8px;font-weight:500">' + esc(r.shift && r.shift !== "Harian" ? ("Shift " + r.shift) : jamStr) + '</span></th>';
+          }).join("");
+
+          const itemRows = schema.map((f, idx) => {
+            const cells = chunk.map((r) => {
+              const nv = r.nilai_ukur && typeof r.nilai_ukur === "object" ? r.nilai_ukur : {};
+              const val = nv[f.key] !== undefined && nv[f.key] !== null && nv[f.key] !== "" ? String(nv[f.key]) : "-";
+              return '<td style="text-align:center">' + esc(val) + '</td>';
+            }).join("");
+            return (
+              '<tr>' +
+                '<td class="matrix-col-no">' + (idx + 1) + '</td>' +
+                '<td class="matrix-col-item">' + esc(f.label) + '</td>' +
+                '<td class="matrix-col-sat">' + esc(f.satuan || "") + '</td>' +
+                cells +
+              '</tr>'
+            );
+          }).join("");
+
+          const metaFooterRows =
+            '<tr><td class="matrix-col-no">-</td><td class="matrix-col-item">STATUS</td><td class="matrix-col-sat"></td>' +
+              chunk.map((r) => '<td style="text-align:center"><strong>' + esc(r.status_hasil) + '</strong></td>').join("") +
+            '</tr>' +
+            '<tr><td class="matrix-col-no">-</td><td class="matrix-col-item">PETUGAS</td><td class="matrix-col-sat"></td>' +
+              chunk.map((r) => '<td style="text-align:center;font-size:7px">' + esc(r.teknisi_nama) + '</td>').join("") +
+            '</tr>' +
+            '<tr><td class="matrix-col-no">-</td><td class="matrix-col-item">CATATAN</td><td class="matrix-col-sat"></td>' +
+              chunk.map((r) => '<td style="font-size:7px">' + esc(r.catatan || "-") + '</td>').join("") +
+            '</tr>';
+
+          const pageTag = totalChunks > 1 ? (" (HAL. " + (ci + 1) + "/" + totalChunks + ")") : "";
+          sheetSections.push(
+            '<article class="dbr-paper print-sheet-break matrix-sheet" style="font-family:Plus Jakarta Sans,Inter,Arial,sans-serif">' +
+              kopHtml((catObj ? catObj.nama.toUpperCase() : kode) + " · " + periodeLabel.toUpperCase() + pageTag) +
+              '<table class="dbr-table">' +
+                '<thead><tr><th class="matrix-col-no">NO</th><th class="matrix-col-item">ITEM</th><th class="matrix-col-sat">SAT</th>' + colHeads + '</tr></thead>' +
+                '<tbody>' + itemRows + metaFooterRows + '</tbody>' +
+              '</table>' +
+              (ci === totalChunks - 1
+                ? '<div class="dbr-sign-grid" style="grid-template-columns:repeat(4,1fr);gap:8px;font-size:8.5px;margin-top:10px">' +
+                    '<div class="dbr-sign-box"><div>Pelaksana</div><div class="dbr-sign-space" style="height:34px"></div><strong>' + esc(state.user.nama) + '</strong></div>' +
+                    '<div class="dbr-sign-box"><div>Diperiksa</div><div class="dbr-sign-space" style="height:34px"></div><strong>Penyelia MEEP</strong></div>' +
+                    '<div class="dbr-sign-box"><div>Diketahui</div><div class="dbr-sign-space" style="height:34px"></div><strong>Ka. Perawatan Gedung</strong></div>' +
+                    '<div class="dbr-sign-box"><div>Disetujui</div><div class="dbr-sign-space" style="height:34px"></div><strong>Kantor OJK DIY</strong></div>' +
+                  '</div>' +
+                  qrFooter("MEEP-" + String(sheetNo).padStart(2, "0") + "-" + kode)
+                : '') +
+            '</article>'
+          );
+        }
+        sheetNo++;
+        return;
+      }
+
       const leadHtml = '<th rowspan="2">No</th><th rowspan="2">Tanggal &amp; Waktu</th><th rowspan="2">Unit / Lokasi</th><th rowspan="2">Shift</th>';
       const trailHtml = isBnrp
         ? '<th rowspan="2">Kondisi</th><th rowspan="2">Petugas</th><th rowspan="2">Keterangan</th>'
@@ -5291,7 +5560,8 @@
     const filteredIns = getFilteredMeepInspections();
     const counts = {};
     filteredIns.forEach((i) => { counts[i.kategori_kode] = (counts[i.kategori_kode] || 0) + 1; });
-    const activeSheets = MEEP_SHEET_ORDER.filter((k) => counts[k] > 0);
+    const extraPB = (state.meepCategories || []).map((c) => c.kode).filter((k) => !MEEP_SHEET_ORDER.includes(k));
+    const activeSheets = MEEP_SHEET_ORDER.concat(extraPB).filter((k) => counts[k] > 0);
     const sheetChecks = activeSheets.length
       ? activeSheets.map((k) => {
           const cat = (state.meepCategories || []).find((c) => c.kode === k);
@@ -5501,6 +5771,119 @@
       toast("Laporan " + status.toLowerCase(), "", "ok");
     } catch (err) {
       toast("Gagal", err.message, "danger");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function renderCatSchemaEditor() {
+    const box = $("meepCatSchemaList");
+    const cnt = $("meepCatSchemaCount");
+    const items = state.catDraftSchema || [];
+    if (cnt) cnt.textContent = items.length + " komponen";
+    if (!box) return;
+    box.innerHTML = items.length
+      ? items.map((it, idx) =>
+          '<div class="schema-item-row">' +
+            '<input class="control" style="min-height:36px;font-size:12px" data-cat-idx="' + idx + '" data-cat-field="label" value="' + esc(it.label || "") + '" placeholder="Nama Item (cth: VOLT R)" required>' +
+            '<input class="control" style="min-height:36px;font-size:12px" data-cat-idx="' + idx + '" data-cat-field="satuan" value="' + esc(it.satuan || "") + '" placeholder="Satuan (V/KWH)">' +
+            '<select class="control" style="min-height:36px;font-size:12px" data-cat-idx="' + idx + '" data-cat-field="type">' +
+              [["number", "Angka"], ["text", "Teks"], ["bnrp", "B/N/R/P"], ["select", "Pilihan"]].map((t) =>
+                '<option value="' + t[0] + '"' + ((it.type || "text") === t[0] ? " selected" : "") + '>' + t[1] + '</option>'
+              ).join("") +
+            '</select>' +
+            '<input class="control" style="min-height:36px;font-size:12px" data-cat-idx="' + idx + '" data-cat-field="group" value="' + esc(it.group || "") + '" placeholder="Kelompok / Opsi">' +
+            '<div class="row-actions" style="gap:4px">' +
+              '<button type="button" class="btn btn-soft btn-sm" style="min-height:32px;padding:0 7px" data-action="cat-schema-up" data-idx="' + idx + '" aria-label="Naik">&uarr;</button>' +
+              '<button type="button" class="btn btn-soft btn-sm" style="min-height:32px;padding:0 7px" data-action="cat-schema-down" data-idx="' + idx + '" aria-label="Turun">&darr;</button>' +
+              '<button type="button" class="btn btn-danger btn-sm" style="min-height:32px;padding:0 8px" data-action="cat-schema-del" data-idx="' + idx + '" aria-label="Hapus">&times;</button>' +
+            '</div>' +
+          '</div>'
+        ).join("")
+      : '<p style="margin:0;font-size:12px;color:var(--ink-muted)">Belum ada komponen. Klik <strong>+ Tambah Komponen</strong>.</p>';
+  }
+
+  function openMeepCategoryModal(kode) {
+    if (!isManagerRole()) return toast("Akses dibatasi", "Hanya Supervisor atau Admin.", "warn");
+    const existing = kode ? (state.meepCategories || []).find((c) => c.kode === kode) : null;
+    state.catDraftSchema = existing && Array.isArray(existing.parameter_schema)
+      ? existing.parameter_schema.map((f) => ({
+          key: f.key || "",
+          label: f.label || "",
+          satuan: f.satuan || "",
+          type: f.type || "text",
+          group: f.group || "",
+          min: f.min,
+          max: f.max,
+          options: Array.isArray(f.options) ? f.options : undefined
+        }))
+      : [{ key: "item_1", label: "Parameter 1", satuan: "", type: "text", group: "Umum" }];
+
+    openModal(
+      existing ? "Edit Komponen Ceklis: " + existing.kode : "Tambah Formulir Ceklis Baru",
+      "Tambah, ubah, kurangi, atau urutkan item parameter. Formulir & laporan PDF otomatis menyesuaikan.",
+      '<form id="meepCategoryForm" data-is-edit="' + (existing ? "1" : "0") + '">' +
+        '<div class="form-grid">' +
+          '<div class="field"><label for="mcKode">Kode Formulir</label><input id="mcKode" class="control mono" value="' + esc(existing ? existing.kode : "") + '"' + (existing ? " readonly" : " required placeholder=\"cth: GENSET_HARIAN\"") + '></div>' +
+          '<div class="field"><label for="mcSub">Sub Modul</label><select id="mcSub" class="control">' +
+            [["perangkat", "Perangkat Teknis"], ["fasilitas", "Fasilitas Harian (B/N/R/P)"], ["logsheet", "Logsheet & Meter"]].map((s) =>
+              '<option value="' + s[0] + '"' + ((existing ? existing.sub_modul : "logsheet") === s[0] ? " selected" : "") + '>' + s[1] + '</option>'
+            ).join("") +
+          '</select></div>' +
+          '<div class="field"><label for="mcNama">Nama Formulir</label><input id="mcNama" class="control" value="' + esc(existing ? existing.nama : "") + '" required></div>' +
+          '<div class="field"><label for="mcFrek">Frekuensi</label><input id="mcFrek" class="control" value="' + esc(existing ? existing.frekuensi : "Harian") + '" required></div>' +
+        '</div>' +
+        '<div class="row-actions" style="justify-content:space-between;margin:12px 0 8px">' +
+          '<strong style="font-size:13px">Daftar Komponen (<span id="meepCatSchemaCount">0</span>)</strong>' +
+          '<button type="button" class="btn btn-outline btn-sm" data-action="cat-schema-add">+ Tambah Komponen</button>' +
+        '</div>' +
+        '<div id="meepCatSchemaList" style="display:grid;gap:6px;max-height:44vh;overflow:auto;padding-right:2px"></div>' +
+        '<div class="modal-foot"><button type="button" class="btn btn-soft" data-action="close-modal">Batal</button><button type="submit" class="btn btn-primary">Simpan Struktur Ceklis</button></div>' +
+      '</form>',
+      "",
+      true
+    );
+    renderCatSchemaEditor();
+  }
+
+  async function handleMeepCategorySubmit(e) {
+    e.preventDefault();
+    const kode = ($("mcKode").value || "").trim().toUpperCase().replace(/[^A-Z0-9_]/g, "_");
+    const nama = ($("mcNama").value || "").trim();
+    const sub = $("mcSub").value;
+    const frek = ($("mcFrek").value || "").trim() || "Harian";
+    const cleaned = (state.catDraftSchema || [])
+      .map((it, idx) => {
+        const lbl = String(it.label || "").trim();
+        if (!lbl) return null;
+        const baseKey = String(it.key || "").trim() || lbl.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || ("item_" + (idx + 1));
+        const obj = { key: baseKey, label: lbl, satuan: String(it.satuan || "").trim(), type: it.type || "text", group: String(it.group || "").trim() || "Umum" };
+        if (it.min !== undefined && it.min !== "") obj.min = Number(it.min);
+        if (it.max !== undefined && it.max !== "") obj.max = Number(it.max);
+        if (obj.type === "select") {
+          obj.options = Array.isArray(it.options) && it.options.length ? it.options : ["Normal", "Auto", "Manual", "Trouble"];
+        }
+        return obj;
+      })
+      .filter(Boolean);
+    if (!kode || !nama) return toast("Data belum lengkap", "Kode dan Nama formulir wajib diisi.", "warn");
+    if (!cleaned.length) return toast("Komponen kosong", "Tambahkan minimal 1 komponen ceklis.", "warn");
+
+    setLoading(true, "Menyimpan struktur ceklis", "");
+    try {
+      const { error } = await state.sb.rpc("simpan_kategori_meep_simetri", {
+        p_kode: kode,
+        p_nama: nama,
+        p_sub_modul: sub,
+        p_frekuensi: frek,
+        p_parameter_schema: cleaned
+      });
+      if (error) throw error;
+      closeModal();
+      await loadMeepData();
+      toast("Struktur ceklis diperbarui", kode + " (" + cleaned.length + " item).", "ok");
+    } catch (err) {
+      toast("Gagal simpan struktur", err.message, "danger");
     } finally {
       setLoading(false);
     }
@@ -5938,6 +6321,9 @@
       else if (id === "globalSearchForm") handleGlobalSearchSubmit(e);
       else if (id === "issueForm") handleIssueSubmit(e);
       else if (id === "validateIssueForm") handleValidateIssueSubmit(e);
+      else if (id === "editIssueForm") handleEditIssueSubmit(e);
+      else if (id === "cancelIssueForm") handleCancelIssueSubmit(e);
+      else if (id === "meepCategoryForm") handleMeepCategorySubmit(e);
       else if (id === "newAssetForm") handleNewAssetSubmit(e);
       else if (id === "uploadMediaForm") handleUploadMediaSubmit(e);
       else if (id === "editRoomForm") handleEditRoomSubmit(e);
@@ -5991,6 +6377,11 @@
         const idx = Number(e.target.getAttribute("data-media-ket"));
         if (state.mediaStaging[idx]) state.mediaStaging[idx].keterangan = val;
       }
+      else if (e.target.hasAttribute("data-cat-idx")) {
+        const idx = Number(e.target.getAttribute("data-cat-idx"));
+        const fld = e.target.getAttribute("data-cat-field");
+        if (state.catDraftSchema && state.catDraftSchema[idx] && fld) state.catDraftSchema[idx][fld] = val;
+      }
       else if (id === "scanZoomSlider") applyScannerZoom(val);
     });
 
@@ -6020,6 +6411,11 @@
       else if (e.target.hasAttribute("data-media-kat")) {
         const idx = Number(e.target.getAttribute("data-media-kat"));
         if (state.mediaStaging[idx]) state.mediaStaging[idx].kategori = e.target.value;
+      }
+      else if (e.target.hasAttribute("data-cat-idx")) {
+        const idx = Number(e.target.getAttribute("data-cat-idx"));
+        const fld = e.target.getAttribute("data-cat-field");
+        if (state.catDraftSchema && state.catDraftSchema[idx] && fld) state.catDraftSchema[idx][fld] = e.target.value;
       }
       else if (e.target.hasAttribute("data-dbr-check")) {
         const code = e.target.getAttribute("data-dbr-check");
@@ -6111,6 +6507,39 @@
       if (action === "open-issue-form") return openIssueModal(target.getAttribute("data-code"));
       if (action === "open-move-form") return openIssueModal(target.getAttribute("data-code"), "Perpindahan Aset", target.getAttribute("data-room") || "");
       if (action === "issue-filter") { state.issueStatusFilter = target.getAttribute("data-val") || ""; return render(false); }
+      if (action === "edit-issue") return openEditIssueModal(target.getAttribute("data-id"));
+      if (action === "cancel-issue") return openCancelIssueModal(target.getAttribute("data-id"));
+      if (action === "open-meep-cat-editor") return openMeepCategoryModal(target.getAttribute("data-kode") || "");
+      if (action === "cat-schema-add") {
+        state.catDraftSchema = state.catDraftSchema || [];
+        state.catDraftSchema.push({ key: "", label: "", satuan: "", type: "number", group: "Umum" });
+        return renderCatSchemaEditor();
+      }
+      if (action === "cat-schema-del") {
+        const idx = Number(target.getAttribute("data-idx"));
+        if (state.catDraftSchema) state.catDraftSchema.splice(idx, 1);
+        return renderCatSchemaEditor();
+      }
+      if (action === "cat-schema-up") {
+        const idx = Number(target.getAttribute("data-idx"));
+        if (state.catDraftSchema && idx > 0) {
+          const tmp = state.catDraftSchema[idx - 1];
+          state.catDraftSchema[idx - 1] = state.catDraftSchema[idx];
+          state.catDraftSchema[idx] = tmp;
+          return renderCatSchemaEditor();
+        }
+        return;
+      }
+      if (action === "cat-schema-down") {
+        const idx = Number(target.getAttribute("data-idx"));
+        if (state.catDraftSchema && idx < state.catDraftSchema.length - 1) {
+          const tmp = state.catDraftSchema[idx + 1];
+          state.catDraftSchema[idx + 1] = state.catDraftSchema[idx];
+          state.catDraftSchema[idx] = tmp;
+          return renderCatSchemaEditor();
+        }
+        return;
+      }
       if (action === "open-new-asset") return openNewAssetModal(target.getAttribute("data-room"), target.getAttribute("data-code"));
       if (action === "validate-issue") return openValidateIssueModal(target.getAttribute("data-id"), target.getAttribute("data-decision"));
       if (action === "open-media-asset") return openMediaAssetModal(target.getAttribute("data-code"));
