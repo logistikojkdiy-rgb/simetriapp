@@ -3,44 +3,154 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Verifikasi Dokumen SIMETRI | OJK DIY</title>
-  <link rel="icon" type="image/png" href="./logo-ojk.png">
-  <link rel="stylesheet" href="./style.css">
+  <title>Verifikasi Keabsahan Dokumen SIMETRI | OJK DIY</title>
+  <link rel="icon" type="image/png" href="./icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root { --accent:#7d1022; --ok:#0c7a4b; --ok-bg:#eafaf2; --danger:#b91c1c; --danger-bg:#fef2f2; --ink:#18181b; --muted:#52525b; --border:#e4e4e7; --bg:#f4f4f5; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:'Plus Jakarta Sans',system-ui,sans-serif; background:var(--bg); color:var(--ink); padding:20px 14px 40px; }
+    .wrap { max-width:600px; margin:0 auto; }
+    .card { background:#fff; border:1px solid var(--border); border-radius:16px; overflow:hidden; box-shadow:0 8px 28px rgba(18,24,38,0.06); }
+    .head { background:var(--accent); color:#fff; padding:18px 20px; display:flex; align-items:center; justify-content:space-between; gap:12px; }
+    .brand { display:flex; align-items:center; gap:12px; }
+    .brand img { background:#fff; padding:4px 6px; border-radius:8px; height:38px; width:auto; object-fit:contain; }
+    .brand h1 { margin:0; font-size:14px; letter-spacing:0.04em; font-weight:800; }
+    .brand p { margin:2px 0 0; font-size:11px; opacity:0.88; }
+    .body { padding:20px; }
+    .lookup-form { display:flex; gap:8px; margin-bottom:16px; }
+    .lookup-form input { flex:1; min-height:42px; padding:0 12px; border:1px solid var(--border); border-radius:10px; font-family:'Fira Code',monospace; font-size:13px; text-transform:uppercase; }
+    .lookup-form button { min-height:42px; padding:0 16px; border:0; border-radius:10px; background:var(--accent); color:#fff; font-weight:700; font-size:13px; cursor:pointer; }
+    .status-banner { display:flex; align-items:center; gap:12px; padding:14px 16px; border-radius:12px; margin-bottom:16px; border:1px solid transparent; }
+    .status-banner.ok { background:var(--ok-bg); border-color:#a7f3d0; color:var(--ok); }
+    .status-banner.bad { background:var(--danger-bg); border-color:#fecaca; color:var(--danger); }
+    .status-banner svg { width:28px; height:28px; flex-shrink:0; }
+    .status-banner strong { display:block; font-size:14px; }
+    .status-banner span { font-size:12px; opacity:0.9; }
+    .meta-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-bottom:14px; }
+    @media (max-width:520px) { .meta-grid { grid-template-columns:1fr; } }
+    .meta-box { background:#fafafa; border:1px solid var(--border); border-radius:10px; padding:10px 12px; }
+    .meta-box span { display:block; font-size:10.5px; color:var(--muted); margin-bottom:3px; text-transform:uppercase; letter-spacing:0.04em; font-weight:600; }
+    .meta-box strong { display:block; font-size:13px; word-break:break-word; }
+    .mono { font-family:'Fira Code',monospace; }
+    .legal-note { padding:12px 14px; border-radius:10px; background:#fafafa; border-left:3px solid var(--accent); font-size:12px; line-height:1.55; color:var(--muted); }
+    .foot { margin-top:14px; text-align:center; font-size:11px; color:var(--muted); }
+    .foot a { color:var(--accent); font-weight:700; text-decoration:none; }
+  </style>
 </head>
-<body style="background:#fafafa;padding:24px 16px">
-  <main style="max-width:540px;margin:24px auto">
-    <div class="id-card-simetri">
-      <div class="id-card-head">
-        <div class="id-card-brand">
-          <img src="./logo-ojk.png" alt="Logo OJK" width="38" height="38">
+<body>
+  <main class="wrap">
+    <div class="card">
+      <div class="head">
+        <div class="brand">
+          <img src="./logo-ojk.png" alt="Logo OJK">
           <div>
-            <strong style="font-size:13px;letter-spacing:0.06em">VERIFIKASI DOKUMEN RESMI</strong>
-            <div style="font-size:11px;opacity:0.9">SIMETRI · Kantor OJK Daerah Istimewa Yogyakarta</div>
+            <h1>VERIFIKASI DOKUMEN RESMI</h1>
+            <p>SIMETRI · Kantor OJK Provinsi Daerah Istimewa Yogyakarta</p>
           </div>
         </div>
-        <span class="badge" style="background:rgba(255,255,255,0.2);color:#fff">Tervalidasi</span>
       </div>
-      <div style="padding:20px" id="verifBody">
-        <p style="margin:0;color:#52525b">Memuat rincian dokumen...</p>
+      <div class="body">
+        <form id="lookupForm" class="lookup-form">
+          <input id="kodeInput" type="text" placeholder="Masukkan kode verifikasi (cth: DBR-22405-2026)" autocomplete="off">
+          <button type="submit">Cek Sah</button>
+        </form>
+        <div id="verifBody">
+          <p style="margin:0;font-size:13px;color:var(--muted)">Memeriksa keabsahan dokumen ke basis data SIMETRI OJK DIY...</p>
+        </div>
       </div>
     </div>
+    <p class="foot">Sistem Inspeksi, Manajemen, dan Evaluasi Terpadu Rekam Inventaris · <a href="./">Buka Aplikasi SIMETRI</a></p>
   </main>
   <script>
     (function () {
-      var p = new URLSearchParams(window.location.search);
-      var ref = p.get("ref") || "-";
-      var jenis = p.get("jenis") || "Laporan Resmi SIMETRI";
-      var tgl = p.get("tgl") || "-";
-      var oleh = p.get("oleh") || "Petugas OJK DIY";
-      var esc = function (s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); };
-      document.getElementById("verifBody").innerHTML =
-        '<div class="grid g2" style="margin-bottom:14px">' +
-          '<div class="kpi-box"><span>Nomor / Kode</span><strong class="mono" style="font-size:13px">' + esc(ref) + '</strong></div>' +
-          '<div class="kpi-box"><span>Jenis Dokumen</span><strong style="font-size:13px">' + esc(jenis) + '</strong></div>' +
-          '<div class="kpi-box"><span>Tanggal Cetak</span><strong style="font-size:13px">' + esc(tgl) + '</strong></div>' +
-          '<div class="kpi-box"><span>Diterbitkan Oleh</span><strong style="font-size:13px">' + esc(oleh) + '</strong></div>' +
-        '</div>' +
-        '<p style="margin:0;font-size:12.5px;color:#52525b">Dokumen ini diterbitkan secara resmi oleh sistem <strong>SIMETRI</strong> Kantor OJK Daerah Istimewa Yogyakarta.</p>';
+      var SUPABASE_URL = "https://yolxkldylhxjzvttmaur.supabase.co";
+      var SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlvbHhrbGR5bGh4anp2dHRtYXVyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcxNTQ5MDksImV4cCI6MjExMjczMDkwOX0.f900o9bDz3JpL7QzF_AzODQMTuIcjK9U1eHQSnzJsv0";
+      var esc = function (s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); };
+      var fmtWib = function (iso) {
+        if (!iso) return "-";
+        var d = new Date(iso);
+        if (isNaN(d.getTime())) return String(iso);
+        return d.toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }) + " WIB";
+      };
+
+      async function verifyCode(rawCode) {
+        var kode = String(rawCode || "").trim().toUpperCase();
+        var box = document.getElementById("verifBody");
+        if (!kode) {
+          box.innerHTML = '<p style="margin:0;font-size:13px;color:var(--muted)">Masukkan kode verifikasi dokumen atau pindai QR Code pada cetakan resmi SIMETRI OJK DIY.</p>';
+          return;
+        }
+        box.innerHTML = '<p style="margin:0;font-size:13px;color:var(--muted)">Memvalidasi kode <strong class="mono">' + esc(kode) + '</strong> ke server OJK DIY...</p>';
+        try {
+          var res = await fetch(SUPABASE_URL + "/rest/v1/rpc/cek_verifikasi_dokumen_simetri", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "apikey": SUPABASE_ANON_KEY,
+              "Authorization": "Bearer " + SUPABASE_ANON_KEY
+            },
+            body: JSON.stringify({ p_kode: kode })
+          });
+          var data = await res.json();
+          if (!res.ok || !data || !data.found) {
+            box.innerHTML =
+              '<div class="status-banner bad">' +
+                '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/></svg>' +
+                '<div><strong>DOKUMEN TIDAK TERDAFTAR / TIDAK SAH</strong><span>Kode <span class="mono">' + esc(kode) + '</span> tidak ditemukan pada register resmi SIMETRI.</span></div>' +
+              '</div>' +
+              '<div class="legal-note">' + esc((data && data.pesan) || "Periksa kembali penulisan kode verifikasi atau hubungi Admin Logistik Kantor OJK DIY.") + '</div>';
+            return;
+          }
+
+          var isSah = data.status === "SAH";
+          var sig = data.penandatangan_json || {};
+          var sigText = [sig.leftName, sig.rightName].filter(Boolean).join(" & ");
+          box.innerHTML =
+            '<div class="status-banner ' + (isSah ? "ok" : "bad") + '">' +
+              (isSah
+                ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>'
+                : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/></svg>') +
+              '<div><strong>' + (isSah ? "DOKUMEN SAH &amp; TERVERIFIKASI" : "DOKUMEN DICABUT") + '</strong><span>Tercatat resmi pada basis data SIMETRI Kantor OJK Provinsi DIY.</span></div>' +
+            '</div>' +
+            '<div class="meta-grid">' +
+              '<div class="meta-box"><span>Kode Verifikasi</span><strong class="mono">' + esc(data.kode_verifikasi) + '</strong></div>' +
+              '<div class="meta-box"><span>Nomor Dokumen</span><strong class="mono">' + esc(data.nomor_dokumen) + '</strong></div>' +
+              '<div class="meta-box"><span>Jenis Dokumen</span><strong>' + esc(data.jenis_dokumen) + '</strong></div>' +
+              '<div class="meta-box"><span>Ruangan / Periode</span><strong>' + esc(data.ruangan_atau_periode || "-") + '</strong></div>' +
+              '<div class="meta-box"><span>Judul Dokumen</span><strong>' + esc(data.judul) + '</strong></div>' +
+              '<div class="meta-box"><span>Waktu Terbit</span><strong>' + esc(fmtWib(data.waktu_terbit)) + '</strong></div>' +
+              '<div class="meta-box"><span>Diterbitkan Oleh</span><strong>' + esc(data.diterbitkan_oleh_nama || "-") + '</strong></div>' +
+              '<div class="meta-box"><span>Sidik Jari Digital</span><strong class="mono">' + esc(data.sidik_jari || "-") + '</strong></div>' +
+              (sigText ? '<div class="meta-box" style="grid-column:1/-1"><span>Penandatangan</span><strong>' + esc(sigText) + '</strong></div>' : '') +
+            '</div>' +
+            '<div class="legal-note">' + esc(data.ketentuan || "Dokumen ini sah sesuai ketentuan Kantor OJK Provinsi DIY.") + '</div>';
+        } catch (err) {
+          box.innerHTML =
+            '<div class="status-banner bad"><div><strong>GAGAL TERHUBUNG KE SERVER</strong><span>' + esc(err && err.message ? err.message : "Periksa koneksi internet Anda.") + '</span></div></div>';
+        }
+      }
+
+      var params = new URLSearchParams(window.location.search);
+      var initial = params.get("kode") || params.get("ref") || params.get("doc") || "";
+      var input = document.getElementById("kodeInput");
+      if (initial) {
+        input.value = initial.toUpperCase();
+        verifyCode(initial);
+      } else {
+        verifyCode("");
+      }
+      document.getElementById("lookupForm").addEventListener("submit", function (e) {
+        e.preventDefault();
+        var val = (input.value || "").trim().toUpperCase();
+        if (val) {
+          var nextUrl = window.location.pathname + "?kode=" + encodeURIComponent(val);
+          window.history.replaceState(null, "", nextUrl);
+        }
+        verifyCode(val);
+      });
     })();
   </script>
 </body>

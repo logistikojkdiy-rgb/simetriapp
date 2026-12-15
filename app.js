@@ -1450,6 +1450,7 @@
   function viewActivity() {
     const queue = getOfflineQueue();
     const isReviewer = state.user.peran === "super_admin" || state.user.peran === "supervisor";
+    const canCreate = state.user.peran !== "viewer";
     const filterSt = state.issueStatusFilter || "";
     const pendingCount = state.issues.filter((x) => x.status === "diajukan").length;
     const filteredIssues = state.issues.filter((x) => !filterSt || x.status === filterSt);
@@ -1460,22 +1461,48 @@
       return tujuan && tujuan !== asal ? (asal + " -> " + tujuan) : (tujuan || asal);
     };
 
+    const actionCards =
+      '<div class="act-card-grid">' +
+        (canCreate
+          ? '<button type="button" class="scan-mini-card primary" data-action="open-move-form" data-code="" data-room="">' +
+              '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3 21 7 17 11"/><path d="M3 7h18"/><path d="M7 21 3 17 7 13"/><path d="M21 17H3"/></svg>' +
+              '<strong>Pindah Ruang</strong>' +
+              '<span>Mutasi aset</span>' +
+            '</button>' +
+            '<button type="button" class="scan-mini-card" data-action="open-issue-form" data-code="">' +
+              '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>' +
+              '<strong>Lapor Kendala</strong>' +
+              '<span>Rusak / hilang</span>' +
+            '</button>' +
+            '<button type="button" class="scan-mini-card" data-action="open-new-asset" data-room="">' +
+              '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M12 8v8"/><path d="M8 12h8"/></svg>' +
+              '<strong>Aset Baru</strong>' +
+              '<span>Daftarkan BMN</span>' +
+            '</button>'
+          : '') +
+        '<button type="button" class="scan-mini-card' + (queue.length ? " is-on" : "") + '" data-action="sync-offline">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>' +
+          '<strong>Sinkron (' + queue.length + ')</strong>' +
+          '<span>' + (navigator.onLine ? "Online" : "Offline") + '</span>' +
+        '</button>' +
+      '</div>';
+
     const desktopTable =
-      '<div class="desktop-only-table table-wrap"><table class="table">' +
-        '<thead><tr><th>Jenis</th><th>Aset</th><th>Perpindahan / Ruangan</th><th>Pengaju</th><th>Status</th><th>Aksi</th></tr></thead>' +
+      '<div class="desktop-only-table table-wrap"><table class="excel-table">' +
+        '<thead><tr><th>Jenis &amp; Waktu</th><th>Aset</th><th>Perpindahan &amp; Catatan</th><th>Pengaju</th><th>Status &amp; Respon Validator</th><th>Aksi CRUD</th></tr></thead>' +
         '<tbody>' +
           (filteredIssues.length
             ? filteredIssues.map((x) => {
                 const badgeCls = x.status === "disetujui" ? "badge-ok" : x.status === "ditolak" ? "badge-danger" : x.status === "dibatalkan" ? "" : "badge-warn";
-                const canEdit = x.status !== "dibatalkan" && (isReviewer || (x.diajukan_oleh_id === state.user.id && x.status === "diajukan"));
-                const canCancel = (x.status === "diajukan" && (isReviewer || x.diajukan_oleh_id === state.user.id)) || (x.status === "disetujui" && isReviewer);
+                const canEdit = canCreate && x.status !== "dibatalkan" && (isReviewer || (x.diajukan_oleh_id === state.user.id && x.status === "diajukan"));
+                const canCancel = canCreate && ((x.status === "diajukan" && (isReviewer || x.diajukan_oleh_id === state.user.id)) || (x.status === "disetujui" && isReviewer));
                 return (
                   '<tr>' +
                     '<td><strong>' + esc(x.jenis) + '</strong><br><span style="font-size:11px;color:var(--ink-muted)">' + esc(localDateWib(x.waktu_diajukan)) + '</span></td>' +
-                    '<td>' + esc(x.nama_aset) + '<br><span style="font-size:11px;color:var(--ink-muted)">' + esc(x.kode_inventaris || "-") + '</span></td>' +
+                    '<td><strong>' + esc(x.nama_aset) + '</strong><br><span class="mono" style="font-size:11px;color:var(--ink-muted)">' + esc(x.kode_inventaris || "-") + '</span></td>' +
                     '<td><strong>' + esc(roomMoveText(x)) + '</strong>' + (x.catatan ? '<br><span style="font-size:11px;color:var(--ink-muted)">' + esc(x.catatan) + '</span>' : '') + '</td>' +
                     '<td>' + esc(x.diajukan_oleh_nama) + '</td>' +
-                    '<td><span class="badge ' + badgeCls + '">' + esc(x.status) + '</span>' + (x.catatan_validator ? '<br><span style="font-size:11px;color:var(--ink-muted)">' + esc(x.catatan_validator) + '</span>' : '') + '</td>' +
+                    '<td><span class="badge ' + badgeCls + '">' + esc(x.status) + '</span>' + (x.divalidasi_oleh_nama ? '<br><span style="font-size:11px"><strong>' + esc(x.divalidasi_oleh_nama) + '</strong>' + (x.catatan_validator ? ': ' + esc(x.catatan_validator) : '') + '</span>' : '') + '</td>' +
                     '<td>' +
                       '<div class="row-actions">' +
                         (isReviewer && x.status === "diajukan"
@@ -1485,6 +1512,7 @@
                         (canEdit ? '<button type="button" class="btn btn-outline btn-sm" data-action="edit-issue" data-id="' + esc(x.id) + '">Edit</button>' : '') +
                         (canCancel ? '<button type="button" class="btn btn-warn btn-sm" data-action="cancel-issue" data-id="' + esc(x.id) + '">' + (x.status === "disetujui" ? "Batalkan &amp; Balik" : "Batalkan") + '</button>' : '') +
                         (isReviewer ? '<button type="button" class="btn btn-danger btn-sm" data-action="open-hard-delete" data-entity="pengajuan" data-id="' + esc(x.id) + '" data-label="' + esc(x.jenis + ' - ' + x.nama_aset) + '">Hapus</button>' : '') +
+                        (!canEdit && !canCancel && !isReviewer ? '<span style="font-size:11px;color:var(--ink-muted)">Baca saja</span>' : '') +
                       '</div>' +
                     '</td>' +
                   '</tr>'
@@ -1498,17 +1526,17 @@
         (filteredIssues.length
           ? filteredIssues.map((x) => {
               const badgeCls = x.status === "disetujui" ? "badge-ok" : x.status === "ditolak" ? "badge-danger" : x.status === "dibatalkan" ? "" : "badge-warn";
-              const canEdit = x.status !== "dibatalkan" && (isReviewer || (x.diajukan_oleh_id === state.user.id && x.status === "diajukan"));
-              const canCancel = (x.status === "diajukan" && (isReviewer || x.diajukan_oleh_id === state.user.id)) || (x.status === "disetujui" && isReviewer);
+              const canEdit = canCreate && x.status !== "dibatalkan" && (isReviewer || (x.diajukan_oleh_id === state.user.id && x.status === "diajukan"));
+              const canCancel = canCreate && ((x.status === "diajukan" && (isReviewer || x.diajukan_oleh_id === state.user.id)) || (x.status === "disetujui" && isReviewer));
               return (
                 '<div class="m-card">' +
                   '<div class="m-card-top">' +
                     '<div><p class="m-card-title">' + esc(x.jenis) + ' · ' + esc(x.nama_aset) + '</p>' +
-                    '<p class="m-card-sub">' + esc(x.kode_inventaris || "-") + ' · ' + esc(roomMoveText(x)) + '</p></div>' +
+                    '<p class="m-card-sub">' + esc(x.kode_inventaris || "-") + ' · <strong>' + esc(roomMoveText(x)) + '</strong></p></div>' +
                     '<span class="badge ' + badgeCls + '">' + esc(x.status) + '</span>' +
                   '</div>' +
-                  '<p class="m-card-sub">Oleh: ' + esc(x.diajukan_oleh_nama) + ' · ' + esc(localDateWib(x.waktu_diajukan)) + (x.catatan ? ' · ' + esc(x.catatan) : '') + '</p>' +
-                  (x.divalidasi_oleh_nama ? '<p class="m-card-sub">Validator: <strong>' + esc(x.divalidasi_oleh_nama) + '</strong>' + (x.catatan_validator ? ' (' + esc(x.catatan_validator) + ')' : '') + '</p>' : '') +
+                  '<p class="m-card-sub">Pengaju: ' + esc(x.diajukan_oleh_nama) + ' · ' + esc(localDateWib(x.waktu_diajukan)) + (x.catatan ? '<br>Catatan: ' + esc(x.catatan) : '') + '</p>' +
+                  (x.divalidasi_oleh_nama ? '<p class="m-card-sub">Respon Validator: <strong>' + esc(x.divalidasi_oleh_nama) + '</strong>' + (x.catatan_validator ? ' (' + esc(x.catatan_validator) + ')' : '') + '</p>' : '') +
                   '<div class="row-actions">' +
                     (isReviewer && x.status === "diajukan"
                       ? '<button type="button" class="btn btn-ok btn-sm" data-action="validate-issue" data-id="' + esc(x.id) + '" data-decision="disetujui">Setujui</button>' +
@@ -1525,19 +1553,9 @@
       '</div>';
 
     return (
-      '<div class="card" style="margin-bottom:14px">' +
-        '<div class="row-actions" style="justify-content:space-between">' +
-          '<div><h2 style="margin:0;font-size:15px">Antrean Offline</h2><p style="margin:2px 0 0;font-size:12px;color:var(--ink-muted)">' + queue.length + ' scan menunggu · ' + (navigator.onLine ? "Online" : "Offline") + '</p></div>' +
-          '<button type="button" class="btn btn-primary btn-sm" data-action="sync-offline">Sinkron</button>' +
-        '</div>' +
-      '</div>' +
-      '<div class="section-head">' +
-        '<div><h2>Daftar Pengajuan &amp; Mutasi Aset</h2><p>' + pendingCount + ' menunggu persetujuan</p></div>' +
-        '<div class="row-actions">' +
-          '<button type="button" class="btn btn-outline btn-sm" data-action="open-move-form" data-code="" data-room="">Pindah Ruang</button>' +
-          '<button type="button" class="btn btn-primary btn-sm" data-action="open-issue-form" data-code="">Lapor Kendala</button>' +
-          '<button type="button" class="btn btn-outline btn-sm" data-action="open-new-asset" data-room="">+ Aset Baru</button>' +
-        '</div>' +
+      actionCards +
+      '<div class="section-head" style="margin-top:4px">' +
+        '<div><h2>Daftar Pengajuan, Mutasi &amp; Respon</h2><p>' + pendingCount + ' menunggu · Hak akses: ' + (isReviewer ? "Validasi, Edit, Rollback &amp; Hapus (SPV/Admin)" : canCreate ? "Ajukan, Edit &amp; Batalkan milik sendiri saat menunggu" : "Lihat saja (Viewer)") + '</p></div>' +
       '</div>' +
       '<div class="pill-rail" style="margin-bottom:12px">' +
         [["", "Semua (" + state.issues.length + ")"], ["diajukan", "Menunggu (" + pendingCount + ")"], ["disetujui", "Disetujui"], ["ditolak", "Ditolak"], ["dibatalkan", "Dibatalkan"]].map((f) =>
@@ -1690,107 +1708,187 @@
   function applyDbrScale() {
     const wrap = $("dbrSheetWrap");
     if (!wrap) return;
-    const paper = wrap.querySelector(".dbr-paper");
-    if (!paper) return;
-    if (state.dbrFullZoom) {
-      paper.style.zoom = "1";
-      return;
-    }
+    const papers = wrap.querySelectorAll(".dbr-paper, .dbr-ojk-paper");
+    if (!papers.length) return;
     const avail = Math.max(wrap.clientWidth - 24, 260);
-    const scale = Math.min(1, avail / 794);
-    paper.style.zoom = String(scale.toFixed(3));
+    const scale = state.dbrFullZoom ? 1 : Math.min(1, avail / 794);
+    papers.forEach((p) => { p.style.zoom = String(scale.toFixed(3)); });
+  }
+
+  function buildVerifUrl(kode) {
+    return "https://logistikojkdiy-rgb.github.io/simetriapp/verifikasi.html?kode=" + encodeURIComponent(String(kode || "").trim().toUpperCase());
+  }
+
+  async function registerDocVerification(meta) {
+    if (!state.sb || !meta || !meta.kode) return;
+    try {
+      await state.sb.rpc("daftar_verifikasi_dokumen_simetri", {
+        p_kode_verifikasi: String(meta.kode).trim().toUpperCase(),
+        p_jenis_dokumen: meta.jenis || "DOKUMEN",
+        p_nomor_dokumen: meta.nomor || meta.kode,
+        p_judul: meta.judul || "Dokumen Resmi SIMETRI OJK DIY",
+        p_ruangan_atau_periode: meta.periode || "-",
+        p_total_item: Number(meta.totalItem || 0),
+        p_penandatangan_json: meta.signers || {},
+        p_ringkasan: meta.ringkasan || ""
+      });
+    } catch (_) {}
   }
 
   function getDbrAdminConfig() {
-    try {
-      const raw = localStorage.getItem("simetri_dbr_config_v1");
-      if (raw) return JSON.parse(raw);
-    } catch (_) {}
-    return {
-      leftLabel: "Petugas Verifikasi",
-      leftName: "",
-      leftJabatan: "",
-      rightLabel: "Penanggung Jawab Ruangan",
-      rightName: "",
-      rightJabatan: ""
+    const defaults = {
+      leftLabel: "Analis Divisi Pengawasan Perilaku PUJK, Edukasi, Pelindungan Konsumen, Keuangan Daerah, dan Layanan Manajemen Strategis",
+      leftName: "Gilang Erlangga Rangkuti",
+      leftJabatan: "NIP. 01169",
+      rightLabel: "Administrator Divisi Pengawasan Perilaku PUJK, Edukasi, Pelindungan Konsumen, Keuangan Daerah, dan Layanan Manajemen Strategis",
+      rightName: "Agnes Deagita Ofani",
+      rightJabatan: "NIP. 02242"
     };
+    try {
+      const raw = localStorage.getItem("simetri_dbr_config_v2");
+      if (raw) return { ...defaults, ...JSON.parse(raw) };
+    } catch (_) {}
+    return defaults;
   }
 
   function saveDbrAdminConfig(cfg) {
     try {
-      localStorage.setItem("simetri_dbr_config_v1", JSON.stringify(cfg));
+      localStorage.setItem("simetri_dbr_config_v2", JSON.stringify(cfg));
     } catch (_) {}
   }
 
   function buildDbrPaperHtml(room, assets, nomorDbr, pct) {
-    const qrText = encodeURIComponent("SIMETRI-OJK-DIY|" + nomorDbr + "|" + room.kode + "|" + pct + "%");
     const cfg = getDbrAdminConfig();
-    const sig = state.dbrSigners || {
-      leftLabel: cfg.leftLabel || "Petugas Verifikasi",
-      leftName: cfg.leftName || state.user.nama,
-      leftJabatan: cfg.leftJabatan || state.user.jabatan || "",
-      rightLabel: cfg.rightLabel || "Penanggung Jawab Ruangan",
-      rightName: cfg.rightName || (room.penanggung_jawab && room.penanggung_jawab !== "-" ? room.penanggung_jawab : "..........................."),
-      rightJabatan: cfg.rightJabatan || room.jabatan_pj || ""
+    const sig = state.dbrSigners || cfg;
+    const list = Array.isArray(assets) ? assets : [];
+    const verifUrl = buildVerifUrl(nomorDbr);
+    const qrSrc = "https://api.qrserver.com/v1/create-qr-code/?size=72x72&margin=1&data=" + encodeURIComponent(verifUrl);
+    const now = new Date();
+    const tglId = now.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
+    const stampIso = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0") + " " + now.toTimeString().slice(0, 8);
+
+    const fmtMerkTipe = (a) => {
+      const parts = [a.nama_aset, a.merek, a.deskripsi_1].map((s) => String(s || "").trim()).filter(Boolean);
+      const uniq = [];
+      parts.forEach((p) => { if (!uniq.includes(p)) uniq.push(p); });
+      return uniq.join(" / ") || "-";
     };
-    return (
-      '<article class="dbr-paper print-sheet-break" style="font-family:Plus Jakarta Sans,Inter,Arial,sans-serif">' +
-        '<div style="display:flex;align-items:center;gap:12px;border-bottom:2px solid #7d1022;padding-bottom:8px;margin-bottom:10px">' +
-          '<img src="./logo-ojk.png" alt="Logo OJK" width="88" height="40" style="object-fit:contain">' +
-          '<div>' +
-            '<div style="font-size:10px;font-weight:700;color:#7d1022;letter-spacing:0.06em">OTORITAS JASA KEUANGAN</div>' +
-            '<h2 style="text-align:left;margin:1px 0;font-size:14px">KANTOR OJK DAERAH ISTIMEWA YOGYAKARTA</h2>' +
-            '<div style="font-size:10.5px;color:#52525b">DAFTAR BARANG RUANGAN (DBR) · STATUS ' + (pct >= 100 ? 'FINAL 100%' : 'PROGRES ' + pct + '%') + '</div>' +
+
+    // Smart adaptive pagination: sesuaikan jumlah baris per halaman berdasarkan panjang teks
+    const rowWeight = (a) => {
+      const len = Math.max(String(a.nama_aset || "").length, fmtMerkTipe(a).length);
+      if (len > 95) return 2.4;
+      if (len > 55) return 1.75;
+      if (len > 32) return 1.3;
+      return 1;
+    };
+
+    const pages = [];
+    const maxBodyUnits = 27;
+    const maxFinalUnits = 17.5;
+    let cur = [];
+    let curUnits = 0;
+    list.forEach((a, idx) => {
+      const w = rowWeight(a);
+      if (cur.length && curUnits + w > maxBodyUnits) {
+        pages.push(cur);
+        cur = [];
+        curUnits = 0;
+      }
+      cur.push({ a, no: idx + 1 });
+      curUnits += w;
+    });
+    if (cur.length || !pages.length) {
+      if (cur.length && curUnits > maxFinalUnits) {
+        // Pecah halaman terakhir agar tanda tangan & QR tidak terpotong
+        let splitIdx = cur.length;
+        let tailUnits = 0;
+        for (let i = cur.length - 1; i >= 0; i--) {
+          tailUnits += rowWeight(cur[i].a);
+          if (curUnits - tailUnits <= maxFinalUnits) { splitIdx = i; break; }
+        }
+        if (splitIdx > 0 && splitIdx < cur.length) {
+          pages.push(cur.slice(0, splitIdx));
+          pages.push(cur.slice(splitIdx));
+        } else {
+          pages.push(cur);
+        }
+      } else {
+        pages.push(cur);
+      }
+    }
+
+    const totalPages = pages.length;
+    return pages.map((pageRows, pIdx) => {
+      const isLast = pIdx === totalPages - 1;
+      const tbodyHtml = pageRows.length
+        ? pageRows.map(({ a, no }) =>
+            '<tr>' +
+              '<td style="text-align:center">' + no + '</td>' +
+              '<td class="mono" style="font-size:8.8px">' + esc(a.kode_inventaris) + '</td>' +
+              '<td>' + esc(a.nama_aset) + '</td>' +
+              '<td>' + esc(fmtMerkTipe(a)) + '</td>' +
+              '<td style="text-align:center">' + esc(a.tahun_perolehan || "-") + '</td>' +
+              '<td style="text-align:center">' + esc(a.pengguna_aset || "KOYK") + '</td>' +
+              '<td style="text-align:center">1</td>' +
+            '</tr>'
+          ).join("")
+        : '<tr><td colspan="7" style="text-align:center;padding:12px">Tidak ada aset aktif pada ruangan ini.</td></tr>';
+
+      return (
+        '<article class="dbr-ojk-paper">' +
+          '<div class="dbr-ojk-head">' +
+            '<img src="./logo-ojk.png" alt="Logo OJK">' +
+            '<div class="dbr-ojk-title"><h2>DAFTAR BARANG RUANGAN</h2><div>BARANG MILIK OJK</div></div>' +
+            '<div></div>' +
           '</div>' +
-        '</div>' +
-        '<div class="dbr-meta">' +
-          '<div>' +
-            '<div><strong>Nomor DBR:</strong> ' + esc(nomorDbr) + '</div>' +
-            '<div><strong>Ruangan:</strong> ' + esc(room.nama) + ' (' + esc(room.kode) + ')</div>' +
-            '<div><strong>Tanggal Cetak:</strong> ' + esc(localDateWib(new Date())) + '</div>' +
-          '</div>' +
-        '</div>' +
-        '<table class="dbr-table">' +
-          '<colgroup><col style="width:6%"><col style="width:20%"><col style="width:28%"><col style="width:8%"><col style="width:12%"><col style="width:12%"><col style="width:14%"></colgroup>' +
-          '<thead><tr><th>No</th><th>Kode Inventaris</th><th>Nama Aset</th><th>Tahun</th><th>Kondisi</th><th>Pengguna</th><th>Opname</th></tr></thead>' +
-          '<tbody>' +
-            (assets.length
-              ? assets.map((a, idx) =>
-                  '<tr>' +
-                    '<td>' + (idx + 1) + '</td>' +
-                    '<td>' + esc(a.kode_inventaris) + '</td>' +
-                    '<td>' + esc(a.nama_aset) + '</td>' +
-                    '<td>' + esc(a.tahun_perolehan || "-") + '</td>' +
-                    '<td>' + esc(a.kondisi) + '</td>' +
-                    '<td>' + esc(a.pengguna_aset || "-") + '</td>' +
-                    '<td>' + esc(a.status_opname) + '</td>' +
-                  '</tr>'
-                ).join("")
-              : '<tr><td colspan="7" style="text-align:center">Tidak ada aset aktif.</td></tr>') +
-          '</tbody>' +
-        '</table>' +
-        '<div class="dbr-footer">' +
-          '<div class="dbr-sign-grid">' +
-            '<div class="dbr-sign-box">' +
-              '<div>' + esc(sig.leftLabel || "Petugas Verifikasi") + '</div>' +
-              '<div class="dbr-sign-space"></div>' +
-              '<strong>' + esc(sig.leftName || "...........................") + '</strong>' +
-              (sig.leftJabatan ? '<div style="font-size:10px;color:#475569">' + esc(sig.leftJabatan) + '</div>' : '') +
+          '<div class="dbr-ojk-meta">' +
+            '<div>' +
+              '<div class="dbr-ojk-meta-row"><span>Unit Kerja</span><span>:</span><strong>KANTOR OJK PROVINSI DAERAH ISTIMEWA YOGYAKARTA</strong></div>' +
+              '<div class="dbr-ojk-meta-row"><span>Kode Satker</span><span>:</span><span>213020000</span></div>' +
             '</div>' +
-            '<div class="dbr-sign-box">' +
-              '<div>' + esc(sig.rightLabel || "Penanggung Jawab Ruangan") + '</div>' +
-              '<div class="dbr-sign-space"></div>' +
-              '<strong>' + esc(sig.rightName || "...........................") + '</strong>' +
-              (sig.rightJabatan ? '<div style="font-size:10px;color:#475569">' + esc(sig.rightJabatan) + '</div>' : '') +
+            '<div>' +
+              '<div class="dbr-ojk-meta-row"><span>Nama Ruangan</span><span>:</span><strong>' + esc(room.nama) + '</strong></div>' +
+              '<div class="dbr-ojk-meta-row"><span>Kode Ruangan</span><span>:</span><span>' + esc(room.kode) + '</span></div>' +
+              '<div class="dbr-ojk-meta-row"><span>Total Aset</span><span>:</span><span>' + list.length + ' barang</span></div>' +
             '</div>' +
           '</div>' +
-          '<div style="margin-top:12px;padding-top:7px;border-top:1px solid #d4d4d8;display:flex;justify-content:flex-end;align-items:center;gap:8px">' +
-            '<div style="text-align:right;font-size:9px;color:#52525b"><strong>Verifikasi Digital SIMETRI OJK DIY</strong><br>' + esc(nomorDbr) + '</div>' +
-            '<img src="https://api.qrserver.com/v1/create-qr-code/?size=56x56&margin=2&data=' + qrText + '" alt="QR Verifikasi DBR" width="56" height="56" style="display:block;border:1px solid #d4d4d8;padding:2px;background:#fff">' +
+          '<table class="dbr-ojk-table">' +
+            '<colgroup><col style="width:5%"><col style="width:20%"><col style="width:22%"><col style="width:27%"><col style="width:9%"><col style="width:9%"><col style="width:8%"></colgroup>' +
+            '<thead><tr><th>No</th><th>Kode Registrasi</th><th>Nama Barang</th><th>Merk/Tipe</th><th>Tahun Perolehan</th><th>Penguasaan</th><th>Jumlah Barang</th></tr></thead>' +
+            '<tbody>' + tbodyHtml + '</tbody>' +
+          '</table>' +
+          (isLast
+            ? '<div class="dbr-ojk-notice">Tidak diperkenankan memindahkan barang-barang yang ada pada daftar ini tanpa sepengetahuan<br>Pimpinan Satuan Kerja dan Penanggungjawab Rekapitulasi Barang</div>' +
+              '<div class="dbr-ojk-sign">' +
+                '<div>' +
+                  '<div>' + esc(sig.leftLabel || cfg.leftLabel) + '</div>' +
+                  '<div class="dbr-ojk-sign-space"></div>' +
+                  '<strong>' + esc(sig.leftName || cfg.leftName) + '</strong>' +
+                  (sig.leftJabatan ? '<div>' + esc(sig.leftJabatan) + '</div>' : '') +
+                '</div>' +
+                '<div>' +
+                  '<div>Yogyakarta, ' + esc(tglId) + '</div>' +
+                  '<div>' + esc(sig.rightLabel || cfg.rightLabel) + '</div>' +
+                  '<div class="dbr-ojk-sign-space"></div>' +
+                  '<strong>' + esc(sig.rightName || cfg.rightName) + '</strong>' +
+                  (sig.rightJabatan ? '<div>' + esc(sig.rightJabatan) + '</div>' : '') +
+                '</div>' +
+              '</div>'
+            : '') +
+          '<div class="dbr-ojk-bottom">' +
+            (isLast
+              ? '<div class="dbr-ojk-qr-wrap"><div class="dbr-ojk-qr-box"><img src="' + esc(qrSrc) + '" alt="Validasi DBR"><span>Validasi<br>DBR</span></div></div>'
+              : '') +
+            '<div class="dbr-ojk-foot">' +
+              '<span>' + esc(nomorDbr) + ' - ' + esc(stampIso) + '</span>' +
+              '<span>Page ' + (pIdx + 1) + ' of ' + totalPages + '</span>' +
+              '<span></span>' +
+            '</div>' +
           '</div>' +
-        '</div>' +
-      '</article>'
-    );
+        '</article>'
+      );
+    }).join("");
   }
 
   function shortCatLabel(name) {
@@ -2337,16 +2435,18 @@
         '<div class="grid g2">' +
           cats.map((c) => {
             const cnt = Array.isArray(c.parameter_schema) ? c.parameter_schema.length : 0;
+            const modIcon = c.sub_modul === "logsheet" ? ICONS.activity : c.sub_modul === "fasilitas" ? ICONS.rooms : ICONS.meep;
             return (
               '<div class="card" style="box-shadow:none">' +
-                '<div class="row-actions" style="justify-content:space-between">' +
-                  '<span class="mono" style="font-size:11px;font-weight:700;color:var(--accent)">' + esc(c.kode) + '</span>' +
+                '<div class="row-actions" style="justify-content:space-between;align-items:center">' +
+                  '<div style="display:flex;align-items:center;gap:6px;color:var(--accent)">' + modIcon + '<span class="mono" style="font-size:11px;font-weight:700">' + esc(c.kode) + '</span></div>' +
                   '<span class="badge badge-info">' + cnt + ' item · ' + esc(c.sub_modul) + '</span>' +
                 '</div>' +
                 '<h4 style="margin:6px 0 4px;font-size:13.5px">' + esc(c.nama) + '</h4>' +
                 '<p style="margin:0 0 8px;font-size:11.5px;color:var(--ink-muted)">Frekuensi: ' + esc(c.frekuensi) + '</p>' +
                 '<div class="row-actions">' +
-                  '<button type="button" class="btn btn-outline btn-sm" data-action="open-meep-cat-editor" data-kode="' + esc(c.kode) + '">Edit Komponen (' + cnt + ')</button>' +
+                  '<button type="button" class="btn btn-outline btn-sm" data-action="open-meep-cat-editor" data-kode="' + esc(c.kode) + '"><svg class="icon" style="width:14px;height:14px" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg> Edit (' + cnt + ')</button>' +
+                  '<button type="button" class="btn btn-danger btn-sm" data-action="delete-meep-cat" data-kode="' + esc(c.kode) + '" data-nama="' + esc(c.nama) + '"><svg class="icon" style="width:14px;height:14px" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg> Hapus</button>' +
                 '</div>' +
               '</div>'
             );
@@ -4167,10 +4267,10 @@
       state.dbrActiveRoom = kodeRuangan;
       state.dbrFullZoom = false;
       state.dbrSigners = {
-        leftLabel: cfg.leftLabel || "Petugas Verifikasi",
-        leftName: cfg.leftName || state.user.nama,
-        leftJabatan: cfg.leftJabatan || state.user.jabatan || "",
-        rightLabel: cfg.rightLabel || "Penanggung Jawab Ruangan",
+        leftLabel: cfg.leftLabel,
+        leftName: cfg.leftName,
+        leftJabatan: cfg.leftJabatan,
+        rightLabel: cfg.rightLabel,
         rightName: cfg.rightName || (room.penanggung_jawab && room.penanggung_jawab !== "-" ? room.penanggung_jawab : "..........................."),
         rightJabatan: cfg.rightJabatan || room.jabatan_pj || ""
       };
@@ -4314,6 +4414,17 @@
         });
       } catch (_) {}
     }
+
+    await registerDocVerification({
+      kode: nomorDbr,
+      jenis: "DBR",
+      nomor: nomorDbr,
+      judul: "Daftar Barang Ruangan - " + room.nama,
+      periode: room.kode + " · " + room.nama,
+      totalItem: assets.length,
+      signers: sig,
+      ringkasan: "Total " + assets.length + " barang (" + pct + "% terverifikasi)"
+    });
 
     $("printArea").innerHTML = buildDbrPaperHtml(room, assets, nomorDbr, pct);
     await printAreaNow();
@@ -5215,7 +5326,7 @@
         new Promise((res) => setTimeout(res, 5000))
       ]);
 
-      const papers = Array.from(stage.querySelectorAll("article.dbr-paper"));
+      const papers = Array.from(stage.querySelectorAll("article.dbr-paper, article.dbr-ojk-paper"));
       const nodes = papers.length ? papers : [stage];
       const { jsPDF } = window.jspdf;
       let pdf = null;
@@ -5260,6 +5371,15 @@
         p_ukuran_kb: sizeKb
       });
       if (rpcErr) throw rpcErr;
+      await registerDocVerification({
+        kode: cleanNo,
+        jenis: meta.jenis || "ARSIP_PDF",
+        nomor: cleanNo,
+        judul: meta.judul,
+        periode: meta.periode || "-",
+        totalItem: nodes.length,
+        ringkasan: "Arsip PDF terkompresi (" + sizeKb + " KB)"
+      });
 
       await loadMeepData();
       toast("PDF tersimpan ke Supabase", cleanNo + ".pdf (" + sizeKb + " KB)", "ok");
@@ -5349,12 +5469,21 @@
       '</div>';
 
     const qrFooter = (code) => {
-      const vUrl = window.location.origin + window.location.pathname.replace(/index\.html$/, "") + "verifikasi.html?doc=" + encodeURIComponent(code);
-      const qSrc = "https://api.qrserver.com/v1/create-qr-code/?size=56x56&margin=2&data=" + encodeURIComponent(vUrl);
+      const vUrl = buildVerifUrl(code);
+      const qSrc = "https://api.qrserver.com/v1/create-qr-code/?size=60x60&margin=1&data=" + encodeURIComponent(vUrl);
+      registerDocVerification({
+        kode: code,
+        jenis: "MEEP",
+        nomor: code,
+        judul: "Laporan Pemeliharaan dan Inspeksi MEEP",
+        periode: periodeLabel,
+        totalItem: filteredIns.length,
+        ringkasan: "Lembar MEEP " + code + " (" + periodeLabel + ")"
+      });
       return (
         '<div style="margin-top:12px;padding-top:7px;border-top:1px solid #d4d4d8;display:flex;justify-content:flex-end;align-items:center;gap:8px;page-break-inside:avoid">' +
-          '<div style="text-align:right;font-size:8.5px;color:#52525b"><strong>Verifikasi Digital SIMETRI OJK DIY</strong><br>' + esc(code) + '</div>' +
-          '<img src="' + esc(qSrc) + '" alt="QR Verifikasi" width="54" height="54" style="display:block;border:1px solid #d4d4d8;padding:2px;background:#fff">' +
+          '<div style="text-align:right;font-size:8.5px;color:#52525b"><strong>Verifikasi Digital SIMETRI OJK DIY</strong><br><span class="mono">' + esc(code) + '</span></div>' +
+          '<img src="' + esc(qSrc) + '" alt="QR Verifikasi" width="56" height="56" style="display:block;border:1px solid #000;padding:2px;background:#fff">' +
         '</div>'
       );
     };
@@ -5675,7 +5804,7 @@
 
     const { data: asetRows, error: asetErr } = await state.sb
       .from("aset")
-      .select("kode_ruangan,kode_inventaris,nama_aset,tahun_perolehan,kondisi,pengguna_aset,status_opname")
+      .select("kode_ruangan,kode_inventaris,nama_aset,merek,deskripsi_1,tahun_perolehan,kondisi,pengguna_aset,status_opname")
       .in("kode_ruangan", targetCodes)
       .eq("status_data", "aktif")
       .order("kode_inventaris", { ascending: true });
@@ -5716,7 +5845,20 @@
           rooms.map((r, i) => '<tr><td style="text-align:center">' + (i + 1) + '</td><td>' + esc(r.kode) + '</td><td><strong>' + esc(r.nama) + '</strong></td><td style="text-align:center">' + Number(r.total_aset || 0) + '</td><td style="text-align:center"><strong>' + Number(r.persentase || 0) + '%</strong></td><td>DBR-' + esc(r.kode) + '-' + yr + '</td></tr>').join("") +
         '</tbody></table>' +
       '</article>';
-    const pages = rooms.map((r) => buildDbrPaperHtml(r, Array.isArray(r.aset) ? r.aset : [], "DBR-" + r.kode + "-" + yr, Number(r.persentase || 0)));
+    const pages = rooms.map((r) => {
+      const noDbr = "DBR-" + r.kode + "-" + yr;
+      registerDocVerification({
+        kode: noDbr,
+        jenis: "DBR_MASSAL",
+        nomor: noDbr,
+        judul: "Daftar Barang Ruangan - " + r.nama,
+        periode: r.kode + " · " + r.nama,
+        totalItem: Array.isArray(r.aset) ? r.aset.length : 0,
+        signers: getDbrAdminConfig(),
+        ringkasan: "Cetak massal DBR (" + Number(r.persentase || 0) + "%)"
+      });
+      return buildDbrPaperHtml(r, Array.isArray(r.aset) ? r.aset : [], noDbr, Number(r.persentase || 0));
+    });
     return { html: coverHtml + pages.join(""), count: rooms.length };
   }
 
@@ -5794,9 +5936,9 @@
             '</select>' +
             '<input class="control" style="min-height:36px;font-size:12px" data-cat-idx="' + idx + '" data-cat-field="group" value="' + esc(it.group || "") + '" placeholder="Kelompok / Opsi">' +
             '<div class="row-actions" style="gap:4px">' +
-              '<button type="button" class="btn btn-soft btn-sm" style="min-height:32px;padding:0 7px" data-action="cat-schema-up" data-idx="' + idx + '" aria-label="Naik">&uarr;</button>' +
-              '<button type="button" class="btn btn-soft btn-sm" style="min-height:32px;padding:0 7px" data-action="cat-schema-down" data-idx="' + idx + '" aria-label="Turun">&darr;</button>' +
-              '<button type="button" class="btn btn-danger btn-sm" style="min-height:32px;padding:0 8px" data-action="cat-schema-del" data-idx="' + idx + '" aria-label="Hapus">&times;</button>' +
+              '<button type="button" class="btn btn-soft btn-sm" style="min-height:32px;padding:0 7px" data-action="cat-schema-up" data-idx="' + idx + '" aria-label="Naik"><svg class="icon" style="width:14px;height:14px" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></svg></button>' +
+              '<button type="button" class="btn btn-soft btn-sm" style="min-height:32px;padding:0 7px" data-action="cat-schema-down" data-idx="' + idx + '" aria-label="Turun"><svg class="icon" style="width:14px;height:14px" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>' +
+              '<button type="button" class="btn btn-danger btn-sm" style="min-height:32px;padding:0 7px" data-action="cat-schema-del" data-idx="' + idx + '" aria-label="Hapus"><svg class="icon" style="width:14px;height:14px" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>' +
             '</div>' +
           '</div>'
         ).join("")
@@ -5884,6 +6026,44 @@
       toast("Struktur ceklis diperbarui", kode + " (" + cleaned.length + " item).", "ok");
     } catch (err) {
       toast("Gagal simpan struktur", err.message, "danger");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function openDeleteMeepCategoryModal(kode, nama) {
+    if (!isManagerRole()) return toast("Akses dibatasi", "Hanya Supervisor atau Admin.", "warn");
+    openModal(
+      "Hapus Menyeluruh Formulir Ceklis",
+      kode + " · " + (nama || kode),
+      '<form id="deleteMeepCatForm" data-kode="' + esc(kode) + '">' +
+        '<div style="padding:10px 12px;border-radius:8px;background:var(--danger-bg);color:var(--danger);font-size:12.5px;margin-bottom:12px">' +
+          '<strong>Perhatian:</strong> Menghapus formulir <strong>' + esc(kode) + '</strong> akan menghapus permanen definisi komponen, titik perangkat terkait, dan riwayat inspeksinya. Snapshot penuh tetap tersimpan di Log Audit.' +
+        '</div>' +
+        '<div class="field"><label for="dmcAlasan">Alasan Penghapusan (Wajib, min. 3 karakter)</label>' +
+          '<textarea id="dmcAlasan" class="control" minlength="3" required placeholder="Contoh: Formulir digabung / tidak digunakan lagi..."></textarea>' +
+        '</div>' +
+        '<div class="modal-foot"><button type="button" class="btn btn-soft" data-action="close-modal">Batal</button><button type="submit" class="btn btn-danger">Hapus Menyeluruh</button></div>' +
+      '</form>'
+    );
+  }
+
+  async function handleDeleteMeepCategorySubmit(e) {
+    e.preventDefault();
+    const kode = e.target.getAttribute("data-kode");
+    const alasan = ($("dmcAlasan").value || "").trim();
+    if (alasan.length < 3) return toast("Alasan terlalu singkat", "Isi minimal 3 karakter.", "warn");
+    setLoading(true, "Menghapus formulir ceklis & mencatat audit", "");
+    try {
+      const { data, error } = await state.sb.rpc("hapus_kategori_meep_simetri", { p_kode: kode, p_alasan: alasan });
+      if (error) throw error;
+      const paths = data && Array.isArray(data.deleted_paths) ? data.deleted_paths.filter(Boolean) : [];
+      if (paths.length) await state.sb.storage.from("media-aset").remove(paths).catch(() => {});
+      closeModal();
+      await Promise.allSettled([loadMeepData(), loadAuditLogs()]);
+      toast("Formulir ceklis dihapus", kode + " dihapus menyeluruh dan tercatat di Log Audit.", "ok");
+    } catch (err) {
+      toast("Gagal hapus formulir", err.message, "danger");
     } finally {
       setLoading(false);
     }
@@ -5984,8 +6164,17 @@
     });
     const jenisSummary = Object.keys(byJenis).map((k) => k + ": " + byJenis[k]).join(" · ") || "-";
     const docRef = "LAP-OJK-" + new Date().toISOString().slice(0, 10).replace(/-/g, "");
-    const verifUrl = "https://logistikojkdiy-rgb.github.io/simetriapp/verifikasi.html?ref=" + encodeURIComponent(docRef) + "&jenis=" + encodeURIComponent("Laporan Kerja Teknisi") + "&tgl=" + encodeURIComponent(localDateWib(new Date())) + "&oleh=" + encodeURIComponent(state.user.nama);
-    const qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=56x56&data=" + encodeURIComponent(verifUrl);
+    const verifUrl = buildVerifUrl(docRef);
+    const qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=60x60&margin=1&data=" + encodeURIComponent(verifUrl);
+    registerDocVerification({
+      kode: docRef,
+      jenis: "LAPORAN_KERJA",
+      nomor: docRef,
+      judul: "Rekapitulasi Laporan Kerja Teknisi dan Petugas",
+      periode: periodeLabel,
+      totalItem: laps.length,
+      ringkasan: laps.length + " kegiatan · Total biaya Rp " + totalBiaya.toLocaleString("id-ID")
+    });
 
     return (
       '<article class="dbr-paper">' +
@@ -6324,6 +6513,7 @@
       else if (id === "editIssueForm") handleEditIssueSubmit(e);
       else if (id === "cancelIssueForm") handleCancelIssueSubmit(e);
       else if (id === "meepCategoryForm") handleMeepCategorySubmit(e);
+      else if (id === "deleteMeepCatForm") handleDeleteMeepCategorySubmit(e);
       else if (id === "newAssetForm") handleNewAssetSubmit(e);
       else if (id === "uploadMediaForm") handleUploadMediaSubmit(e);
       else if (id === "editRoomForm") handleEditRoomSubmit(e);
@@ -6510,6 +6700,7 @@
       if (action === "edit-issue") return openEditIssueModal(target.getAttribute("data-id"));
       if (action === "cancel-issue") return openCancelIssueModal(target.getAttribute("data-id"));
       if (action === "open-meep-cat-editor") return openMeepCategoryModal(target.getAttribute("data-kode") || "");
+      if (action === "delete-meep-cat") return openDeleteMeepCategoryModal(target.getAttribute("data-kode") || "", target.getAttribute("data-nama") || "");
       if (action === "cat-schema-add") {
         state.catDraftSchema = state.catDraftSchema || [];
         state.catDraftSchema.push({ key: "", label: "", satuan: "", type: "number", group: "Umum" });
