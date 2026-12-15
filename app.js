@@ -4275,6 +4275,17 @@
         rightJabatan: cfg.rightJabatan || room.jabatan_pj || ""
       };
       state.dbrAssets = await loadRoomAssets(kodeRuangan);
+      const previewNo = "DBR-" + room.kode + "-" + new Date().getFullYear();
+      registerDocVerification({
+        kode: previewNo,
+        jenis: "DBR",
+        nomor: previewNo,
+        judul: "Daftar Barang Ruangan - " + room.nama,
+        periode: room.kode + " · " + room.nama,
+        totalItem: state.dbrAssets.length,
+        signers: state.dbrSigners,
+        ringkasan: "Total " + state.dbrAssets.length + " barang"
+      });
       if (state.page !== "dbr") route("dbr");
       else render();
     } catch (err) {
