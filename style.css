@@ -778,6 +778,7 @@ textarea.control { padding: 11px 13px; min-height: 86px; resize: vertical; }
 
 /* WAVE P9: Compact SVG Action Buttons, Point Filter Bar & Official Accumulation Report */
 .action-strip { display: inline-flex; align-items: center; gap: 5px; flex-wrap: nowrap; white-space: nowrap; }
+.action-strip.wrap { flex-wrap: wrap; white-space: normal; }
 .btn-icon-mini {
   display: inline-flex; align-items: center; gap: 4px;
   min-height: 30px; padding: 3px 8px;
@@ -791,6 +792,9 @@ textarea.control { padding: 11px 13px; min-height: 86px; resize: vertical; }
 .btn-icon-mini.tone-warn { color: #9a5a00; background: #fff8eb; border-color: #f4d89e; }
 .btn-icon-mini.tone-ok { color: #0c7a4b; background: #eafaf2; border-color: #a7f3d0; }
 .btn-icon-mini.tone-danger { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
+.btn-icon-mini.tone-primary { color: #ffffff; background: var(--brand); border-color: var(--brand); }
+.btn-icon-mini.tone-primary:hover { background: var(--brand-dark); border-color: var(--brand-dark); }
+.btn-icon-mini.tone-info { color: #1d4ed8; background: #eff6ff; border-color: #bfdbfe; }
 
 .titik-filter-grid {
   display: grid; grid-template-columns: minmax(170px, 1.4fr) repeat(4, minmax(120px, 1fr));

@@ -157,6 +157,7 @@
     laporanList: [],
     laporanStatusFilter: "",
     laporanViewMode: "table",
+    collapseOpen: {},
     lkDraftPhotos: [],
     lkRemovedPaths: [],
     lkDraftBiaya: [],
@@ -259,9 +260,24 @@
       edit: '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>',
       off: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>',
       on: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>',
+      ok: '<svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>',
+      revisi: '<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
+      cancel: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>',
+      download: '<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+      review: '<svg viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>',
       del: '<svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>'
     };
-    const tone = kind === "del" ? " tone-danger" : kind === "off" ? " tone-warn" : kind === "on" ? " tone-ok" : "";
+    const tone = kind === "del"
+      ? " tone-danger"
+      : (kind === "off" || kind === "revisi" || kind === "cancel")
+        ? " tone-warn"
+        : (kind === "on" || kind === "ok")
+          ? " tone-ok"
+          : kind === "download"
+            ? " tone-primary"
+            : kind === "review"
+              ? " tone-info"
+              : "";
     return '<button type="button" class="btn-icon-mini' + tone + '" ' + attrs + '>' + (icons[kind] || "") + '<span>' + esc(label) + '</span></button>';
   }
 
@@ -850,9 +866,11 @@
   }
 
   function collapseWrap(title, metaHtml, bodyHtml, openByDefault) {
+    const key = String(title || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+    const isOpen = Object.prototype.hasOwnProperty.call(state.collapseOpen, key) ? Boolean(state.collapseOpen[key]) : Boolean(openByDefault);
     const chevron = '<svg class="collapse-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
     return (
-      '<details class="collapse-card"' + (openByDefault ? " open" : "") + '>' +
+      '<details class="collapse-card" data-collapse-key="' + esc(key) + '"' + (isOpen ? " open" : "") + '>' +
         '<summary>' +
           '<span>' + esc(title) + '</span>' +
           '<span class="collapse-summary-meta">' + (metaHtml || "") + chevron + '</span>' +
@@ -1555,14 +1573,14 @@
                     '<td>' + esc(x.diajukan_oleh_nama) + '</td>' +
                     '<td><span class="badge ' + badgeCls + '">' + esc(x.status) + '</span>' + (x.divalidasi_oleh_nama ? '<br><span style="font-size:11px"><strong>' + esc(x.divalidasi_oleh_nama) + '</strong>' + (x.catatan_validator ? ': ' + esc(x.catatan_validator) : '') + '</span>' : '') + '</td>' +
                     '<td>' +
-                      '<div class="row-actions">' +
+                      '<div class="action-strip">' +
                         (isReviewer && x.status === "diajukan"
-                          ? '<button type="button" class="btn btn-ok btn-sm" data-action="validate-issue" data-id="' + esc(x.id) + '" data-decision="disetujui">Setujui</button>' +
-                            '<button type="button" class="btn btn-danger btn-sm" data-action="validate-issue" data-id="' + esc(x.id) + '" data-decision="ditolak">Tolak</button>'
+                          ? actionIconBtn("ok", 'data-action="validate-issue" data-id="' + esc(x.id) + '" data-decision="disetujui"', "Setujui") +
+                            actionIconBtn("cancel", 'data-action="validate-issue" data-id="' + esc(x.id) + '" data-decision="ditolak"', "Tolak")
                           : '') +
-                        (canEdit ? '<button type="button" class="btn btn-outline btn-sm" data-action="edit-issue" data-id="' + esc(x.id) + '">Edit</button>' : '') +
-                        (canCancel ? '<button type="button" class="btn btn-warn btn-sm" data-action="cancel-issue" data-id="' + esc(x.id) + '">' + (x.status === "disetujui" ? "Batalkan &amp; Balik" : "Batalkan") + '</button>' : '') +
-                        (isReviewer ? '<button type="button" class="btn btn-danger btn-sm" data-action="open-hard-delete" data-entity="pengajuan" data-id="' + esc(x.id) + '" data-label="' + esc(x.jenis + ' - ' + x.nama_aset) + '">Hapus</button>' : '') +
+                        (canEdit ? actionIconBtn("edit", 'data-action="edit-issue" data-id="' + esc(x.id) + '"', "Edit") : '') +
+                        (canCancel ? actionIconBtn("revisi", 'data-action="cancel-issue" data-id="' + esc(x.id) + '"', x.status === "disetujui" ? "Batalkan & Balik" : "Batalkan") : '') +
+                        (isReviewer ? actionIconBtn("del", 'data-action="open-hard-delete" data-entity="pengajuan" data-id="' + esc(x.id) + '" data-label="' + esc(x.jenis + ' - ' + x.nama_aset) + '"', "Hapus") : '') +
                         (!canEdit && !canCancel && !isReviewer ? '<span style="font-size:11px;color:var(--ink-muted)">Baca saja</span>' : '') +
                       '</div>' +
                     '</td>' +
@@ -1588,14 +1606,14 @@
                   '</div>' +
                   '<p class="m-card-sub">Pengaju: ' + esc(x.diajukan_oleh_nama) + ' · ' + esc(localDateWib(x.waktu_diajukan)) + (x.catatan ? '<br>Catatan: ' + esc(x.catatan) : '') + '</p>' +
                   (x.divalidasi_oleh_nama ? '<p class="m-card-sub">Respon Validator: <strong>' + esc(x.divalidasi_oleh_nama) + '</strong>' + (x.catatan_validator ? ' (' + esc(x.catatan_validator) + ')' : '') + '</p>' : '') +
-                  '<div class="row-actions">' +
+                  '<div class="action-strip wrap">' +
                     (isReviewer && x.status === "diajukan"
-                      ? '<button type="button" class="btn btn-ok btn-sm" data-action="validate-issue" data-id="' + esc(x.id) + '" data-decision="disetujui">Setujui</button>' +
-                        '<button type="button" class="btn btn-danger btn-sm" data-action="validate-issue" data-id="' + esc(x.id) + '" data-decision="ditolak">Tolak</button>'
+                      ? actionIconBtn("ok", 'data-action="validate-issue" data-id="' + esc(x.id) + '" data-decision="disetujui"', "Setujui") +
+                        actionIconBtn("cancel", 'data-action="validate-issue" data-id="' + esc(x.id) + '" data-decision="ditolak"', "Tolak")
                       : '') +
-                    (canEdit ? '<button type="button" class="btn btn-outline btn-sm" data-action="edit-issue" data-id="' + esc(x.id) + '">Edit</button>' : '') +
-                    (canCancel ? '<button type="button" class="btn btn-warn btn-sm" data-action="cancel-issue" data-id="' + esc(x.id) + '">' + (x.status === "disetujui" ? "Batalkan &amp; Balik" : "Batalkan") + '</button>' : '') +
-                    (isReviewer ? '<button type="button" class="btn btn-danger btn-sm" data-action="open-hard-delete" data-entity="pengajuan" data-id="' + esc(x.id) + '" data-label="' + esc(x.jenis + ' - ' + x.nama_aset) + '">Hapus</button>' : '') +
+                    (canEdit ? actionIconBtn("edit", 'data-action="edit-issue" data-id="' + esc(x.id) + '"', "Edit") : '') +
+                    (canCancel ? actionIconBtn("revisi", 'data-action="cancel-issue" data-id="' + esc(x.id) + '"', x.status === "disetujui" ? "Batalkan & Balik" : "Batalkan") : '') +
+                    (isReviewer ? actionIconBtn("del", 'data-action="open-hard-delete" data-entity="pengajuan" data-id="' + esc(x.id) + '" data-label="' + esc(x.jenis + ' - ' + x.nama_aset) + '"', "Hapus") : '') +
                   '</div>' +
                 '</div>'
               );
@@ -2143,9 +2161,9 @@
                     '<td><span class="badge ' + badgeCls + '">' + esc(u.status) + '</span></td>' +
                     '<td>' +
                       (u.id !== state.user.id && (state.user.peran === "super_admin" || (u.peran !== "super_admin" && u.peran !== "supervisor"))
-                        ? '<div class="row-actions">' +
-                            '<button type="button" class="btn btn-outline btn-sm" data-action="open-edit-user" data-id="' + esc(u.id) + '">Edit</button>' +
-                            '<button type="button" class="btn btn-danger btn-sm" data-action="open-hard-delete" data-entity="pengguna" data-id="' + esc(u.id) + '" data-label="' + esc(u.nama + ' (' + u.email + ')') + '">Hapus</button>' +
+                        ? '<div class="action-strip">' +
+                            actionIconBtn("edit", 'data-action="open-edit-user" data-id="' + esc(u.id) + '"', "Edit") +
+                            actionIconBtn("del", 'data-action="open-hard-delete" data-entity="pengguna" data-id="' + esc(u.id) + '" data-label="' + esc(u.nama + ' (' + u.email + ')') + '"', "Hapus") +
                           '</div>'
                         : '<span style="font-size:12px;color:var(--ink-muted)">' + (u.id === state.user.id ? "Akun Anda" : "Terlindungi") + '</span>') +
                     '</td>' +
@@ -2169,9 +2187,9 @@
                   '<div class="row-actions" style="justify-content:space-between">' +
                     '<span class="badge badge-info">' + esc(ROLE_LABELS[u.peran] || u.peran) + '</span>' +
                     (u.id !== state.user.id && (state.user.peran === "super_admin" || (u.peran !== "super_admin" && u.peran !== "supervisor"))
-                      ? '<div class="row-actions">' +
-                          '<button type="button" class="btn btn-primary btn-sm" data-action="open-edit-user" data-id="' + esc(u.id) + '">Edit</button>' +
-                          '<button type="button" class="btn btn-danger btn-sm" data-action="open-hard-delete" data-entity="pengguna" data-id="' + esc(u.id) + '" data-label="' + esc(u.nama + ' (' + u.email + ')') + '">Hapus</button>' +
+                      ? '<div class="action-strip wrap">' +
+                          actionIconBtn("edit", 'data-action="open-edit-user" data-id="' + esc(u.id) + '"', "Edit") +
+                          actionIconBtn("del", 'data-action="open-hard-delete" data-entity="pengguna" data-id="' + esc(u.id) + '" data-label="' + esc(u.nama + ' (' + u.email + ')') + '"', "Hapus") +
                         '</div>'
                       : '<span style="font-size:12px;color:var(--ink-muted)">' + (u.id === state.user.id ? "Akun Anda" : "Terlindungi") + '</span>') +
                   '</div>' +
@@ -2193,9 +2211,9 @@
                 '<span class="badge badge-warn">Menunggu</span>' +
               '</div>' +
               '<p style="margin:4px 0 8px;font-size:12px;color:var(--ink-muted)">' + esc(u.email) + ' · ID: ' + esc(u.id_simetri || u.nip || "-") + '</p>' +
-              '<div class="row-actions">' +
-                '<button type="button" class="btn btn-ok btn-sm" data-action="approve-user-quick" data-id="' + esc(u.id) + '">Setujui &amp; Aktifkan</button>' +
-                '<button type="button" class="btn btn-outline btn-sm" data-action="open-edit-user" data-id="' + esc(u.id) + '">Atur Peran</button>' +
+              '<div class="action-strip wrap">' +
+                actionIconBtn("ok", 'data-action="approve-user-quick" data-id="' + esc(u.id) + '"', "Setujui & Aktifkan") +
+                actionIconBtn("edit", 'data-action="open-edit-user" data-id="' + esc(u.id) + '"', "Atur Peran") +
               '</div>' +
             '</div>'
           ).join("") + '</div>',
@@ -2429,11 +2447,11 @@
                 (l.catatan_reviewer ? '<div style="padding:8px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-size:12px;margin-bottom:8px"><strong>Catatan:</strong> ' + esc(l.catatan_reviewer) + '</div>' : '') +
                 '<div class="row-actions" style="justify-content:space-between;margin-top:auto">' +
                   '<span style="font-size:11.5px;color:var(--ink-muted)">' + fCount + ' foto' + (bSum > 0 ? ' · Rp ' + bSum.toLocaleString("id-ID") : '') + '</span>' +
-                  '<div class="row-actions">' +
-                    (canEdit ? '<button type="button" class="btn btn-outline btn-sm" data-action="edit-laporan" data-id="' + esc(l.id) + '">Edit</button>' : '') +
-                    (isMgr && l.status === "Diajukan" ? '<button type="button" class="btn btn-ok btn-sm" data-action="open-review-laporan" data-id="' + esc(l.id) + '">Review</button>' : '') +
-                    (isMgr && l.status === "Disetujui" ? '<button type="button" class="btn btn-warn btn-sm" data-action="open-review-laporan" data-id="' + esc(l.id) + '" data-mode="revisi">Revisi</button>' : '') +
-                    (isMgr ? '<button type="button" class="btn btn-danger btn-sm" data-action="open-hard-delete" data-entity="laporan_kerja" data-id="' + esc(l.id) + '" data-label="' + esc(l.nomor_laporan + ' - ' + l.jenis_pekerjaan) + '">Hapus</button>' : '') +
+                  '<div class="action-strip wrap">' +
+                    (canEdit ? actionIconBtn("edit", 'data-action="edit-laporan" data-id="' + esc(l.id) + '"', "Edit") : '') +
+                    (isMgr && l.status === "Diajukan" ? actionIconBtn("review", 'data-action="open-review-laporan" data-id="' + esc(l.id) + '"', "Review") : '') +
+                    (isMgr && l.status === "Disetujui" ? actionIconBtn("revisi", 'data-action="open-review-laporan" data-id="' + esc(l.id) + '" data-mode="revisi"', "Revisi") : '') +
+                    (isMgr ? actionIconBtn("del", 'data-action="open-hard-delete" data-entity="laporan_kerja" data-id="' + esc(l.id) + '" data-label="' + esc(l.nomor_laporan + ' - ' + l.jenis_pekerjaan) + '"', "Hapus") : '') +
                   '</div>' +
                 '</div>' +
               '</div>'
@@ -2462,11 +2480,11 @@
                     '<td>' + fCount + '</td>' +
                     '<td style="text-align:right">' + (bSum > 0 ? 'Rp ' + bSum.toLocaleString("id-ID") : '-') + '</td>' +
                     '<td><span class="badge ' + stCls + '">' + esc(l.status) + '</span></td>' +
-                    '<td><div class="row-actions">' +
-                      (canEdit ? '<button type="button" class="btn btn-outline btn-sm" data-action="edit-laporan" data-id="' + esc(l.id) + '">Edit</button>' : '') +
-                      (isMgr && l.status === "Diajukan" ? '<button type="button" class="btn btn-ok btn-sm" data-action="open-review-laporan" data-id="' + esc(l.id) + '">Review</button>' : '') +
-                      (isMgr && l.status === "Disetujui" ? '<button type="button" class="btn btn-warn btn-sm" data-action="open-review-laporan" data-id="' + esc(l.id) + '" data-mode="revisi">Revisi</button>' : '') +
-                      (isMgr ? '<button type="button" class="btn btn-danger btn-sm" data-action="open-hard-delete" data-entity="laporan_kerja" data-id="' + esc(l.id) + '" data-label="' + esc(l.nomor_laporan + ' - ' + l.jenis_pekerjaan) + '">Hapus</button>' : '') +
+                    '<td><div class="action-strip">' +
+                      (canEdit ? actionIconBtn("edit", 'data-action="edit-laporan" data-id="' + esc(l.id) + '"', "Edit") : '') +
+                      (isMgr && l.status === "Diajukan" ? actionIconBtn("review", 'data-action="open-review-laporan" data-id="' + esc(l.id) + '"', "Review") : '') +
+                      (isMgr && l.status === "Disetujui" ? actionIconBtn("revisi", 'data-action="open-review-laporan" data-id="' + esc(l.id) + '" data-mode="revisi"', "Revisi") : '') +
+                      (isMgr ? actionIconBtn("del", 'data-action="open-hard-delete" data-entity="laporan_kerja" data-id="' + esc(l.id) + '" data-label="' + esc(l.nomor_laporan + ' - ' + l.jenis_pekerjaan) + '"', "Hapus") : '') +
                       (!canEdit && !isMgr ? '<span style="font-size:11px;color:var(--ink-muted)">Terkunci</span>' : '') +
                     '</div></td>' +
                   '</tr>'
@@ -2714,18 +2732,18 @@
                     '<td><span class="badge ' + (t.status_hasil === "R" ? "badge-danger" : t.status_hasil === "P" ? "badge-warn" : t.status_hasil === "-" ? "badge-info" : "badge-ok") + '">' + esc(t.status_hasil) + '</span><br><span style="font-size:10.5px;color:var(--ink-muted)">' + esc(t.status_verifikasi) + '</span></td>' +
                     '<td>' + fotoCount + '</td>' +
                     '<td><strong>' + esc(t.teknisi_nama) + '</strong><br><span style="font-size:11px;color:var(--ink-muted)">' + esc(t.catatan || "-") + '</span></td>' +
-                    '<td><div class="row-actions">' +
+                    '<td><div class="action-strip">' +
                       (isMgr || (t.teknisi_id === state.user.id && t.status_verifikasi !== "Disetujui")
-                        ? '<button type="button" class="btn btn-outline btn-sm" data-action="edit-meep-inspeksi" data-id="' + esc(t.id) + '">Edit</button>'
+                        ? actionIconBtn("edit", 'data-action="edit-meep-inspeksi" data-id="' + esc(t.id) + '"', "Edit")
                         : '') +
                       (isMgr && t.status_verifikasi === "Menunggu"
-                        ? '<button type="button" class="btn btn-ok btn-sm" data-action="verify-meep" data-id="' + esc(t.id) + '" data-status="Disetujui">ACC</button>' +
-                          '<button type="button" class="btn btn-warn btn-sm" data-action="verify-meep" data-id="' + esc(t.id) + '" data-status="Tindak Lanjut">Revisi</button>'
+                        ? actionIconBtn("ok", 'data-action="verify-meep" data-id="' + esc(t.id) + '" data-status="Disetujui"', "ACC") +
+                          actionIconBtn("revisi", 'data-action="verify-meep" data-id="' + esc(t.id) + '" data-status="Tindak Lanjut"', "Revisi")
                         : '') +
                       (isMgr && t.status_verifikasi === "Disetujui"
-                        ? '<button type="button" class="btn btn-warn btn-sm" data-action="verify-meep" data-id="' + esc(t.id) + '" data-status="Tindak Lanjut">Revisi</button>'
+                        ? actionIconBtn("revisi", 'data-action="verify-meep" data-id="' + esc(t.id) + '" data-status="Tindak Lanjut"', "Revisi")
                         : '') +
-                      (isMgr ? '<button type="button" class="btn btn-danger btn-sm" data-action="open-hard-delete" data-entity="meep_inspeksi" data-id="' + esc(t.id) + '" data-label="' + esc(t.kategori_kode + ' - ' + t.nama_unit) + '">Hapus</button>' : '') +
+                      (isMgr ? actionIconBtn("del", 'data-action="open-hard-delete" data-entity="meep_inspeksi" data-id="' + esc(t.id) + '" data-label="' + esc(t.kategori_kode + ' - ' + t.nama_unit) + '"', "Hapus") : '') +
                     '</div></td>' +
                   '</tr>'
                 );
@@ -2748,16 +2766,16 @@
                 '<p style="margin:0 0 6px;font-size:11.5px;color:var(--ink)">' + esc(paramSummary) + '</p>' +
                 '<p style="margin:0 0 10px;font-size:12px;color:var(--ink-muted)">' + esc(t.teknisi_nama) + ' · ' + esc(t.catatan || "Tidak ada catatan") + '</p>' +
                 ((isMgr || (t.teknisi_id === state.user.id && t.status_verifikasi !== "Disetujui"))
-                  ? '<div class="row-actions">' +
-                      '<button type="button" class="btn btn-outline btn-sm" data-action="edit-meep-inspeksi" data-id="' + esc(t.id) + '">Edit</button>' +
+                  ? '<div class="action-strip wrap">' +
+                      actionIconBtn("edit", 'data-action="edit-meep-inspeksi" data-id="' + esc(t.id) + '"', "Edit") +
                       (isMgr && t.status_verifikasi === "Menunggu"
-                        ? '<button type="button" class="btn btn-ok btn-sm" data-action="verify-meep" data-id="' + esc(t.id) + '" data-status="Disetujui">Setujui</button>' +
-                          '<button type="button" class="btn btn-warn btn-sm" data-action="verify-meep" data-id="' + esc(t.id) + '" data-status="Tindak Lanjut">Revisi</button>'
+                        ? actionIconBtn("ok", 'data-action="verify-meep" data-id="' + esc(t.id) + '" data-status="Disetujui"', "Setujui") +
+                          actionIconBtn("revisi", 'data-action="verify-meep" data-id="' + esc(t.id) + '" data-status="Tindak Lanjut"', "Revisi")
                         : '') +
                       (isMgr && t.status_verifikasi === "Disetujui"
-                        ? '<button type="button" class="btn btn-warn btn-sm" data-action="verify-meep" data-id="' + esc(t.id) + '" data-status="Tindak Lanjut">Revisi</button>'
+                        ? actionIconBtn("revisi", 'data-action="verify-meep" data-id="' + esc(t.id) + '" data-status="Tindak Lanjut"', "Revisi")
                         : '') +
-                      (isMgr ? '<button type="button" class="btn btn-danger btn-sm" data-action="open-hard-delete" data-entity="meep_inspeksi" data-id="' + esc(t.id) + '" data-label="' + esc(t.kategori_kode + ' - ' + t.nama_unit) + '">Hapus</button>' : '') +
+                      (isMgr ? actionIconBtn("del", 'data-action="open-hard-delete" data-entity="meep_inspeksi" data-id="' + esc(t.id) + '" data-label="' + esc(t.kategori_kode + ' - ' + t.nama_unit) + '"', "Hapus") : '') +
                     '</div>'
                   : '') +
               '</div>'
@@ -2813,9 +2831,9 @@
                       '<td>' + esc(a.periode_label) + '</td>' +
                       '<td>' + Number(a.ukuran_kb || 0) + ' KB</td>' +
                       '<td>' + esc(localDateWib(a.dibuat_pada)) + '</td>' +
-                      '<td><div class="row-actions">' +
-                        '<button type="button" class="btn btn-primary btn-sm" data-action="download-arsip-pdf" data-path="' + esc(a.storage_path) + '" data-name="' + esc(a.nomor_dokumen + '.pdf') + '">Unduh PDF</button>' +
-                        '<button type="button" class="btn btn-danger btn-sm" data-action="open-hard-delete" data-entity="arsip_laporan_pdf" data-id="' + esc(a.id) + '" data-label="' + esc(a.nomor_dokumen) + '">Hapus</button>' +
+                      '<td><div class="action-strip">' +
+                        actionIconBtn("download", 'data-action="download-arsip-pdf" data-path="' + esc(a.storage_path) + '" data-name="' + esc(a.nomor_dokumen + '.pdf') + '"', "Unduh PDF") +
+                        actionIconBtn("del", 'data-action="open-hard-delete" data-entity="arsip_laporan_pdf" data-id="' + esc(a.id) + '" data-label="' + esc(a.nomor_dokumen) + '"', "Hapus") +
                       '</div></td>' +
                     '</tr>'
                   ).join("") +
@@ -3043,7 +3061,7 @@
               '<h3 style="margin:8px 0 4px;font-size:14px">' + esc(l.pegawai_nama) + '</h3>' +
               '<p style="margin:0 0 6px;font-size:12px;color:var(--ink-muted)">' + esc(l.lokasi || "-") + ' · ' + esc(l.kode_target || "-") + '</p>' +
               '<p style="margin:0 0 8px;font-size:12.5px">' + esc(l.ringkasan) + '</p>' +
-              (isMgr ? '<div class="row-actions"><button type="button" class="btn btn-danger btn-sm" data-action="open-hard-delete" data-entity="logbook_pegawai" data-id="' + esc(l.id) + '" data-label="' + esc(l.pegawai_nama + ' - ' + l.kategori_kerja) + '">Hapus</button></div>' : '') +
+              (isMgr ? '<div class="action-strip wrap">' + actionIconBtn("del", 'data-action="open-hard-delete" data-entity="logbook_pegawai" data-id="' + esc(l.id) + '" data-label="' + esc(l.pegawai_nama + ' - ' + l.kategori_kerja) + '"', "Hapus") + '</div>' : '') +
             '</div>'
           ).join("") + '</div>'
         : '<div class="card empty-state"><p>Belum ada entri logbook pada rentang waktu ini.</p></div>')
@@ -7378,6 +7396,12 @@
     window.addEventListener("offline", updateOfflineBadge);
     window.addEventListener("resize", () => { if (state.page === "dbr" && state.dbrActiveRoom) applyDbrScale(); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+    document.addEventListener("toggle", (e) => {
+      const d = e.target;
+      if (d && d.matches && d.matches("details.collapse-card[data-collapse-key]")) {
+        state.collapseOpen[d.getAttribute("data-collapse-key")] = d.open;
+      }
+    }, true);
 
     const loginForm = $("loginForm");
     if (loginForm) loginForm.addEventListener("submit", handleLoginSubmit);
