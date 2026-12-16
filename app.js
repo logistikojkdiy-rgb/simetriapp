@@ -1955,18 +1955,18 @@
       return uniq.join(" / ") || "-";
     };
 
-    // Kalkulasi tinggi baris presisi (mm aktual A4) agar tidak memotong prematur & tanpa ruang kosong boros
+    // Kalkulasi tinggi baris presisi (mm aktual A4) agar 15+ item + penandatangan muat maksimal tanpa ruang kosong
     const rowHeightMm = (a) => {
       const namaLen = String(a.nama_aset || "").trim().length;
       const merkLen = fmtMerkTipe(a).length;
       const kodeLen = String(a.kode_inventaris || "").trim().length;
-      const lines = Math.max(1, Math.ceil(namaLen / 24), Math.ceil(merkLen / 31), Math.ceil(kodeLen / 22));
-      return 3.0 + lines * 3.35;
+      const lines = Math.max(1, Math.ceil(namaLen / 26), Math.ceil(merkLen / 34), Math.ceil(kodeLen / 22));
+      return 1.9 + lines * 3.05;
     };
 
     const pages = [];
-    const maxBodyMm = 204;   // Area baris tabel halaman penuh A4 (~25-30 baris 1-line, ~20-24 baris sedang)
-    const maxFinalMm = 146;  // Area baris tabel halaman terakhir bersama pernyataan + 2 TTD + QR
+    const maxBodyMm = 222;   // Area baris tabel halaman penuh A4
+    const maxFinalMm = 176;  // Area baris tabel halaman terakhir bersama pernyataan + 2 TTD + QR (~58mm)
     let cur = [];
     let curMm = 0;
     list.forEach((a, idx) => {
@@ -1981,18 +1981,15 @@
     });
     if (cur.length || !pages.length) {
       if (cur.length && curMm > maxFinalMm) {
-        // Hanya pindahkan baris secukupnya ke halaman akhir agar TTD & QR muat rapi tanpa halaman kosong
+        // Pindahkan seminimal mungkin baris ke halaman akhir agar halaman sebelumnya penuh rapi
         let keepMm = 0;
         let splitIdx = cur.length;
         for (let i = 0; i < cur.length; i++) {
           const h = rowHeightMm(cur[i].a);
-          if (keepMm + h > maxBodyMm - 4) { splitIdx = i; break; }
+          if (keepMm + h > maxFinalMm) { splitIdx = i; break; }
           keepMm += h;
         }
-        if (splitIdx === cur.length) {
-          // Muat di halaman penuh tanpa TTD, pindahkan minimal 3 baris terakhir bersama TTD ke halaman berikutnya
-          splitIdx = Math.max(1, cur.length - 3);
-        }
+        splitIdx = Math.max(1, Math.min(cur.length - 1, splitIdx));
         pages.push(cur.slice(0, splitIdx));
         pages.push(cur.slice(splitIdx));
       } else {
@@ -3187,44 +3184,79 @@
     );
   }
 
+  function code128Svg(text) {
+    const P = [
+      "212222","222122","222221","121223","121322","131222","122213","122312","132212","221213",
+      "221312","231212","112232","122132","122231","113222","123122","123221","223211","221132",
+      "221231","213212","223112","312131","311222","321122","321221","312212","322112","322211",
+      "212123","212321","232121","111323","131123","131321","112313","132113","132311","211313",
+      "231113","231311","112133","112331","132131","113123","113321","133121","313121","211331",
+      "231131","213113","213311","213131","311123","311321","331121","312113","312311","332111",
+      "314111","221411","431111","111224","111422","121124","121421","141122","141221","112214",
+      "112412","122114","122411","142112","142211","241211","221114","413111","241112","134111",
+      "111242","121142","121241","114212","124112","124211","411212","421112","421211","212141",
+      "214121","412121","111143","111341","131141","114113","114311","411113","411311","113141",
+      "114131","311141","411131","211412","211214","211232","2331112"
+    ];
+    const s = String(text || "SIMETRI").replace(/[^\x20-\x7e]/g, "") || "SIMETRI";
+    const codes = [104];
+    for (let i = 0; i < s.length; i++) codes.push(s.charCodeAt(i) - 32);
+    let chk = codes[0];
+    for (let i = 1; i < codes.length; i++) chk += codes[i] * i;
+    codes.push(chk % 103, 106);
+    let x = 0;
+    const bars = [];
+    codes.forEach((c) => {
+      const pat = P[c] || P[0];
+      for (let i = 0; i < pat.length; i++) {
+        const w = Number(pat[i]);
+        if (i % 2 === 0) bars.push('<rect x="' + x + '" y="0" width="' + w + '" height="42"/>');
+        x += w;
+      }
+    });
+    return '<svg viewBox="0 0 ' + x + ' 42" preserveAspectRatio="none" fill="#111827" aria-label="Barcode ' + esc(s) + '">' + bars.join("") + '</svg>';
+  }
+
+  function renderIdCardHtml(u, idSim, tema, cardNote) {
+    return (
+      '<div class="id-card-simetri theme-' + esc(tema) + '">' +
+        '<div class="id-card-head">' +
+          '<div class="id-card-brand">' +
+            '<img class="id-card-ojk-white" src="./logo-ojk.png" alt="Logo OJK">' +
+          '</div>' +
+          '<span class="badge" style="background:rgba(255,255,255,0.2);color:#fff">' + esc(u.status || "aktif") + '</span>' +
+        '</div>' +
+        '<div class="id-card-body">' +
+          '<div class="id-card-photo">' +
+            (state.profilePhotoUrl ? '<img src="' + esc(state.profilePhotoUrl) + '" alt="Foto Profil">' : esc(initials(u.nama))) +
+          '</div>' +
+          '<h2 class="id-card-name">' + esc(u.nama) + '</h2>' +
+          '<div class="id-card-pill">' + esc(cardNote) + '</div>' +
+          '<div class="id-card-meta-list">' +
+            '<div class="id-card-meta-row"><strong>ID No</strong><span>:</span><span class="mono">' + esc(idSim) + '</span></div>' +
+            '<div class="id-card-meta-row"><strong>Jabatan</strong><span>:</span><span>' + esc(u.jabatan || ROLE_LABELS[u.peran] || "Petugas") + '</span></div>' +
+            '<div class="id-card-meta-row"><strong>Email</strong><span>:</span><span>' + esc(u.email) + '</span></div>' +
+            '<div class="id-card-meta-row"><strong>Telepon</strong><span>:</span><span>' + esc(u.nomor_hp || "-") + '</span></div>' +
+          '</div>' +
+          '<div class="id-card-barcode">' +
+            code128Svg(idSim) +
+            '<div class="id-card-addr">Jl. Jend. Sudirman No. 22, Yogyakarta</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
   function viewProfile() {
     const u = state.user;
     const idSim = u.id_simetri || u.nip || ("SIM-" + String(u.id || "").slice(0, 8).toUpperCase());
     const tema = ["maroon", "navy", "emerald", "slate"].includes(u.id_card_tema) ? u.id_card_tema : "maroon";
-    const cardNote = u.id_card_catatan || (u.jabatan || "Pegawai") + " · " + (u.unit_kerja || "OJK DIY");
-    const qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=76x76&data=" + encodeURIComponent("SIMETRI-ID|" + idSim + "|" + u.email);
+    const cardNote = u.id_card_catatan || "OJK Daerah Istimewa Yogyakarta";
     const temaLabels = { maroon: "Merah OJK", navy: "Biru Korporat", emerald: "Hijau Teknik", slate: "Abu Eksekutif" };
     return (
       renderGreetingBanner("Kelola profil akun, sesuaikan tampilan ID Card, dan atur foto resmi Anda.") +
-      '<div class="grid g2">' +
-        '<div class="id-card-simetri theme-' + esc(tema) + '">' +
-          '<div class="id-card-head">' +
-            '<div class="id-card-brand">' +
-              '<img src="https://ik.imagekit.io/logojkdiy/SIMETRI%20(2).png" alt="Logo OJK SIMETRI" width="34" height="34">' +
-              '<div><strong style="font-size:13px;letter-spacing:0.08em">ID CARD SIMETRI</strong><div style="font-size:11px;opacity:0.88">Kantor OJK Daerah Istimewa Yogyakarta</div></div>' +
-            '</div>' +
-            '<span class="badge" style="background:rgba(255,255,255,0.2);color:#fff">' + esc(u.status || "aktif") + '</span>' +
-          '</div>' +
-          '<div class="id-card-body">' +
-            '<div class="id-card-photo">' +
-              (state.profilePhotoUrl ? '<img src="' + esc(state.profilePhotoUrl) + '" alt="Foto Profil">' : esc(initials(u.nama))) +
-            '</div>' +
-            '<div class="id-card-info">' +
-              '<h2>' + esc(u.nama) + '</h2>' +
-              '<div class="mono" style="font-size:12px;color:var(--accent);font-weight:700;margin-bottom:4px">' + esc(idSim) + '</div>' +
-              '<span class="badge badge-info">' + esc(ROLE_LABELS[u.peran] || u.peran) + '</span>' +
-              '<div style="font-size:12px;color:var(--ink-muted);margin-top:6px">' + esc(u.jabatan || "Pegawai") + ' · ' + esc(u.unit_kerja || "OJK DIY") + '</div>' +
-            '</div>' +
-            '<div class="id-card-qr">' +
-              '<img src="' + qrUrl + '" alt="QR ID SIMETRI" width="76" height="76">' +
-              '<div style="font-size:9px;color:var(--ink-muted);margin-top:2px">Verifikasi ID</div>' +
-            '</div>' +
-          '</div>' +
-          '<div class="id-card-foot">' +
-            '<span>' + esc(cardNote) + '</span>' +
-            '<span class="mono">' + esc(u.email) + '</span>' +
-          '</div>' +
-        '</div>' +
+      '<div class="grid g2" style="align-items:start">' +
+        '<div>' + renderIdCardHtml(u, idSim, tema, cardNote) + '</div>' +
         '<div class="card">' +
           '<div class="row-actions" style="justify-content:space-between;margin-bottom:12px">' +
             '<h3 style="margin:0;font-size:15px">Informasi Akun &amp; Kustomisasi ID Card</h3>' +
@@ -8335,29 +8367,10 @@
     const u = state.user;
     const idSim = u.id_simetri || u.nip || ("SIM-" + String(u.id || "").slice(0, 8).toUpperCase());
     const tema = ["maroon", "navy", "emerald", "slate"].includes(u.id_card_tema) ? u.id_card_tema : "maroon";
-    const cardNote = u.id_card_catatan || (u.jabatan || "Pegawai") + " · " + (u.unit_kerja || "OJK DIY");
-    const qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=96x96&data=" + encodeURIComponent("SIMETRI-ID|" + idSim + "|" + u.email);
+    const cardNote = u.id_card_catatan || "OJK Daerah Istimewa Yogyakarta";
     $("printArea").innerHTML =
-      '<div style="max-width:460px;margin:24px auto">' +
-        '<div class="id-card-simetri theme-' + esc(tema) + '">' +
-          '<div class="id-card-head">' +
-            '<div class="id-card-brand">' +
-              '<img src="https://ik.imagekit.io/logojkdiy/SIMETRI%20(2).png" alt="Logo OJK" width="36" height="36">' +
-              '<div><strong style="font-size:14px">ID CARD RESMI SIMETRI</strong><div style="font-size:11px">Kantor OJK Daerah Istimewa Yogyakarta</div></div>' +
-            '</div>' +
-          '</div>' +
-          '<div class="id-card-body">' +
-            '<div class="id-card-photo">' + (state.profilePhotoUrl ? '<img src="' + esc(state.profilePhotoUrl) + '" alt="Foto">' : esc(initials(u.nama))) + '</div>' +
-            '<div class="id-card-info">' +
-              '<h2 style="margin:0 0 4px">' + esc(u.nama) + '</h2>' +
-              '<div class="mono" style="font-size:12px;color:#7d1022;font-weight:700">' + esc(idSim) + '</div>' +
-              '<div style="font-size:12px;margin-top:4px">' + esc(ROLE_LABELS[u.peran] || u.peran) + ' · ' + esc(u.unit_kerja || "OJK DIY") + '</div>' +
-              '<div style="font-size:11px;color:#52525b">' + esc(u.email) + '</div>' +
-            '</div>' +
-            '<div class="id-card-qr"><img src="' + qrUrl + '" alt="QR" width="84" height="84"></div>' +
-          '</div>' +
-          '<div class="id-card-foot"><span>' + esc(cardNote) + '</span><span>OJK DIY</span></div>' +
-        '</div>' +
+      '<div style="max-width:340px;margin:24px auto">' +
+        renderIdCardHtml(u, idSim, tema, cardNote) +
       '</div>';
     window.print();
   }
