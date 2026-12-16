@@ -296,6 +296,116 @@
     }
   }
 
+  function toLocalDateTimeInput(d) {
+    try {
+      const dt = d ? new Date(d) : new Date();
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Jakarta",
+        year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", hour12: false
+      }).formatToParts(dt);
+      const map = {};
+      parts.forEach((p) => { map[p.type] = p.value; });
+      const hh = map.hour === "24" ? "00" : map.hour;
+      return map.year + "-" + map.month + "-" + map.day + "T" + hh + ":" + map.minute;
+    } catch (_) {
+      const now = d ? new Date(d) : new Date();
+      return now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0") +
+        "T" + String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
+    }
+  }
+
+  function parseLocalDateTimeWib(val) {
+    const s = String(val || "").trim();
+    if (!s) return null;
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s)) return s + ":00+07:00";
+    return s;
+  }
+
+  function isBackdateTime(val) {
+    const iso = parseLocalDateTimeWib(val);
+    if (!iso) return false;
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms)) return false;
+    return (Date.now() - ms) > (15 * 60 * 1000);
+  }
+
+  function wibGreeting() {
+    let hour = new Date().getHours();
+    try {
+      hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Jakarta", hour: "numeric", hour12: false }).format(new Date())) % 24;
+    } catch (_) {}
+    if (hour >= 4 && hour < 11) return "Selamat Pagi";
+    if (hour >= 11 && hour < 15) return "Selamat Siang";
+    if (hour >= 15 && hour < 18) return "Selamat Sore";
+    return "Selamat Malam";
+  }
+
+  function simiMascot3dSvg() {
+    return (
+      '<svg class="simi-mascot-svg" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+        '<defs>' +
+          '<radialGradient id="simiHead3d" cx="38%" cy="30%" r="70%">' +
+            '<stop offset="0%" stop-color="#ffffff"/>' +
+            '<stop offset="55%" stop-color="#f4f4f5"/>' +
+            '<stop offset="100%" stop-color="#d4d4d8"/>' +
+          '</radialGradient>' +
+          '<radialGradient id="simiBody3d" cx="35%" cy="28%" r="75%">' +
+            '<stop offset="0%" stop-color="#b91c34"/>' +
+            '<stop offset="60%" stop-color="#7d1022"/>' +
+            '<stop offset="100%" stop-color="#450712"/>' +
+          '</radialGradient>' +
+          '<linearGradient id="simiVisor3d" x1="0%" y1="0%" x2="100%" y2="100%">' +
+            '<stop offset="0%" stop-color="#27272a"/>' +
+            '<stop offset="100%" stop-color="#09090b"/>' +
+          '</linearGradient>' +
+          '<radialGradient id="simiBall3d" cx="35%" cy="30%" r="70%">' +
+            '<stop offset="0%" stop-color="#fecaca"/>' +
+            '<stop offset="50%" stop-color="#dc2626"/>' +
+            '<stop offset="100%" stop-color="#7f1d1d"/>' +
+          '</radialGradient>' +
+        '</defs>' +
+        '<ellipse cx="56" cy="112" rx="30" ry="5" fill="rgba(24,24,27,0.12)"/>' +
+        '<path d="M56 18 L56 8" stroke="#7d1022" stroke-width="3.5" stroke-linecap="round"/>' +
+        '<circle cx="56" cy="7" r="5" fill="url(#simiBall3d)"/>' +
+        '<rect x="33" y="68" width="46" height="36" rx="18" fill="url(#simiBody3d)"/>' +
+        '<ellipse cx="47" cy="78" rx="9" ry="4" fill="rgba(255,255,255,0.18)"/>' +
+        '<circle cx="56" cy="87" r="7" fill="#ffffff" opacity="0.92"/>' +
+        '<path d="M52 87 l3 3 5-5" fill="none" stroke="#7d1022" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<rect x="19" y="72" width="12" height="22" rx="6" fill="url(#simiHead3d)" stroke="#d4d4d8" stroke-width="1"/>' +
+        '<g class="simi-arm-wave">' +
+          '<path d="M80 76 Q96 64 102 45" fill="none" stroke="url(#simiHead3d)" stroke-width="11" stroke-linecap="round"/>' +
+          '<circle cx="103" cy="42" r="8.5" fill="url(#simiHead3d)" stroke="#d4d4d8" stroke-width="1"/>' +
+          '<ellipse cx="101" cy="40" rx="3" ry="2" fill="#ffffff" opacity="0.8"/>' +
+        '</g>' +
+        '<rect x="24" y="18" width="64" height="54" rx="24" fill="url(#simiHead3d)" stroke="#e4e4d7" stroke-width="1.2"/>' +
+        '<ellipse cx="44" cy="24" rx="16" ry="5" fill="#ffffff" opacity="0.85"/>' +
+        '<rect x="32" y="30" width="48" height="28" rx="13" fill="url(#simiVisor3d)"/>' +
+        '<path d="M36 34 Q52 31 68 35" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="2" stroke-linecap="round"/>' +
+        '<ellipse class="simi-eye-blink" cx="46" cy="44" rx="4.2" ry="5.4" fill="#38bdf8"/>' +
+        '<ellipse class="simi-eye-blink" cx="66" cy="44" rx="4.2" ry="5.4" fill="#38bdf8"/>' +
+        '<circle cx="44.5" cy="42" r="1.4" fill="#ffffff"/>' +
+        '<circle cx="64.5" cy="42" r="1.4" fill="#ffffff"/>' +
+        '<path d="M51 51 Q56 55 61 51" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"/>' +
+      '</svg>'
+    );
+  }
+
+  function renderGreetingBanner(subtitle) {
+    const nama = (state.user && state.user.nama) ? state.user.nama : "Pengguna";
+    const sapaan = wibGreeting();
+    return (
+      '<div class="simi-greet-card">' +
+        '<div class="simi-greet-copy">' +
+          '<div class="simi-greet-eyebrow">SIMETRI · Kantor OJK DIY</div>' +
+          '<h2 class="simi-greet-title">Haloo ' + esc(sapaan) + ', ' + esc(nama) + '!</h2>' +
+          '<p class="simi-greet-sub">' + esc(subtitle || "Selamat bertugas. Semua data tersimpan rapi dan terverifikasi.") + '</p>' +
+        '</div>' +
+        '<div class="simi-mascot-wrap">' + simiMascot3dSvg() + '</div>' +
+      '</div>'
+    );
+  }
+
   function isManagerRole() {
     return Boolean(state.user && (state.user.peran === "super_admin" || state.user.peran === "supervisor"));
   }
@@ -1297,6 +1407,7 @@
 
     return (
       installBanner +
+      renderGreetingBanner("Pantau progres verifikasi aset, patroli MEEP, dan logbook harian dari satu layar.") +
       '<div class="card hero-card">' +
         '<div class="hero-top">' +
           '<div>' +
@@ -2725,7 +2836,7 @@
                 return (
                   '<tr>' +
                     '<td>' + (idx + 1) + '</td>' +
-                    '<td>' + esc(localDateWib(t.dibuat_pada)) + '</td>' +
+                    '<td>' + esc(localDateWib(t.dibuat_pada)) + (t.is_backdate ? '<br><span class="badge badge-warn" style="margin-top:3px" title="' + esc(t.alasan_backdate || "Pencatatan mundur") + '">Backdate</span>' : '') + '</td>' +
                     '<td><strong>' + esc(t.nama_unit) + '</strong><br><span style="font-size:11px;color:var(--ink-muted)">' + esc(cleanLabel(t.kategori_kode)) + '</span></td>' +
                     '<td>' + esc(t.lantai) + '<br><span style="font-size:11px;color:var(--ink-muted)">Shift ' + esc(t.shift || "Harian") + '</span></td>' +
                     '<td style="font-size:11.5px;max-width:240px">' + esc(paramSummary) + '</td>' +
@@ -2762,7 +2873,7 @@
                   '<span class="badge badge-info">' + fotoCount + ' Foto · ' + esc(t.status_verifikasi) + '</span>' +
                 '</div>' +
                 '<h3 style="margin:8px 0 4px;font-size:14px">' + esc(t.nama_unit) + '</h3>' +
-                '<p style="margin:0 0 6px;font-size:12px;color:var(--ink-muted)">' + esc(cleanLabel(t.kategori_kode)) + ' · ' + esc(t.lantai) + ' · ' + esc(localDateWib(t.dibuat_pada)) + '</p>' +
+                '<p style="margin:0 0 6px;font-size:12px;color:var(--ink-muted)">' + esc(cleanLabel(t.kategori_kode)) + ' · ' + esc(t.lantai) + ' · ' + esc(localDateWib(t.dibuat_pada)) + (t.is_backdate ? ' · <span class="badge badge-warn">Backdate</span>' : '') + '</p>' +
                 '<p style="margin:0 0 6px;font-size:11.5px;color:var(--ink)">' + esc(paramSummary) + '</p>' +
                 '<p style="margin:0 0 10px;font-size:12px;color:var(--ink-muted)">' + esc(t.teknisi_nama) + ' · ' + esc(t.catatan || "Tidak ada catatan") + '</p>' +
                 ((isMgr || (t.teknisi_id === state.user.id && t.status_verifikasi !== "Disetujui"))
@@ -2989,6 +3100,14 @@
               '<div class="field"><label for="meepUnitName">Nama Unit / Area</label><input id="meepUnitName" class="control" value="' + esc(selectedPt ? selectedPt.nama_unit : (activeCat ? activeCat.nama : "")) + '" required></div>' +
               '<div class="field"><label for="meepLantai">Lantai / Zona</label><input id="meepLantai" class="control" value="' + esc(selectedPt ? selectedPt.lantai : "Lt. 1") + '"></div>' +
               '<div class="field span2"><label for="meepLokasi">Lokasi Spesifik</label><input id="meepLokasi" class="control" value="' + esc(selectedPt ? selectedPt.lokasi : "-") + '"></div>' +
+              '<div class="field span2">' +
+                '<label for="meepWaktuInspeksi">Tanggal &amp; Jam Inspeksi (Isi mundur jika Backdate)</label>' +
+                '<input id="meepWaktuInspeksi" class="control" type="datetime-local" value="' + esc(toLocalDateTimeInput()) + '" max="' + esc(toLocalDateTimeInput()) + '">' +
+              '</div>' +
+              '<div id="meepBackdateBox" class="field span2 hidden">' +
+                '<label for="meepAlasanBackdate">Alasan Backdate <span class="badge badge-warn" style="margin-left:4px">Wajib Reviu Supervisor</span></label>' +
+                '<input id="meepAlasanBackdate" class="control" placeholder="Contoh: Kegiatan padat saat jam shift, input susulan sesuai catatan kertas...">' +
+              '</div>' +
               (checkMode === "logsheet"
                 ? '<div class="field span2"><label for="meepShiftSelect">Shift Pencatatan</label><select id="meepShiftSelect" class="control">' +
                     ["08.00", "13.00", "16.00", "21.00"].map((sh) => '<option value="' + sh + '"' + (state.meepShift === sh ? " selected" : "") + '>Shift ' + sh + '</option>').join("") +
@@ -3071,10 +3190,14 @@
   function viewProfile() {
     const u = state.user;
     const idSim = u.id_simetri || u.nip || ("SIM-" + String(u.id || "").slice(0, 8).toUpperCase());
+    const tema = ["maroon", "navy", "emerald", "slate"].includes(u.id_card_tema) ? u.id_card_tema : "maroon";
+    const cardNote = u.id_card_catatan || (u.jabatan || "Pegawai") + " · " + (u.unit_kerja || "OJK DIY");
     const qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=76x76&data=" + encodeURIComponent("SIMETRI-ID|" + idSim + "|" + u.email);
+    const temaLabels = { maroon: "Merah OJK", navy: "Biru Korporat", emerald: "Hijau Teknik", slate: "Abu Eksekutif" };
     return (
+      renderGreetingBanner("Kelola profil akun, sesuaikan tampilan ID Card, dan atur foto resmi Anda.") +
       '<div class="grid g2">' +
-        '<div class="id-card-simetri">' +
+        '<div class="id-card-simetri theme-' + esc(tema) + '">' +
           '<div class="id-card-head">' +
             '<div class="id-card-brand">' +
               '<img src="https://ik.imagekit.io/logojkdiy/SIMETRI%20(2).png" alt="Logo OJK SIMETRI" width="34" height="34">' +
@@ -3097,21 +3220,30 @@
               '<div style="font-size:9px;color:var(--ink-muted);margin-top:2px">Verifikasi ID</div>' +
             '</div>' +
           '</div>' +
+          '<div class="id-card-foot">' +
+            '<span>' + esc(cardNote) + '</span>' +
+            '<span class="mono">' + esc(u.email) + '</span>' +
+          '</div>' +
         '</div>' +
         '<div class="card">' +
-          '<h3 style="margin:0 0 12px;font-size:15px">Informasi Akun &amp; Pegawai</h3>' +
+          '<div class="row-actions" style="justify-content:space-between;margin-bottom:12px">' +
+            '<h3 style="margin:0;font-size:15px">Informasi Akun &amp; Kustomisasi ID Card</h3>' +
+            '<span class="badge badge-info">Tema: ' + esc(temaLabels[tema] || tema) + '</span>' +
+          '</div>' +
           '<div class="grid g2" style="margin-bottom:14px">' +
             '<div class="kpi-box"><span>ID SIMETRI</span><strong class="mono" style="font-size:13px">' + esc(idSim) + '</strong></div>' +
-            '<div class="kpi-box"><span>Email</span><strong style="font-size:12.5px;word-break:break-all">' + esc(u.email) + '</strong></div>' +
+            '<div class="kpi-box"><span>Peran Sistem</span><strong style="font-size:13px">' + esc(ROLE_LABELS[u.peran] || u.peran) + '</strong></div>' +
+            '<div class="kpi-box"><span>Jabatan</span><strong style="font-size:13px">' + esc(u.jabatan || "-") + '</strong></div>' +
             '<div class="kpi-box"><span>Unit Kerja</span><strong style="font-size:13px">' + esc(u.unit_kerja || "-") + '</strong></div>' +
             '<div class="kpi-box"><span>Nomor HP</span><strong style="font-size:13px">' + esc(u.nomor_hp || "-") + '</strong></div>' +
+            '<div class="kpi-box"><span>Email Terdaftar</span><strong style="font-size:12px;word-break:break-all">' + esc(u.email) + '</strong></div>' +
           '</div>' +
-          '<div class="row-actions">' +
-            '<button type="button" class="btn btn-primary btn-sm" data-action="open-edit-profile">Edit Profil &amp; Email</button>' +
-            '<button type="button" class="btn btn-outline btn-sm" data-action="open-upload-profile-photo">Upload Foto</button>' +
-            '<button type="button" class="btn btn-outline btn-sm" data-action="open-change-password">Ubah Sandi</button>' +
-            '<button type="button" class="btn btn-soft btn-sm" data-action="print-id-card">Cetak ID Card</button>' +
-            '<button type="button" class="btn btn-danger btn-sm" data-action="logout">Keluar</button>' +
+          '<div class="action-strip wrap">' +
+            actionIconBtn("edit", 'data-action="open-edit-profile"', "Edit Profil & ID Card") +
+            actionIconBtn("review", 'data-action="open-upload-profile-photo"', "Upload & Crop Foto") +
+            actionIconBtn("on", 'data-action="open-change-password"', "Ubah Sandi") +
+            actionIconBtn("download", 'data-action="print-id-card"', "Cetak ID Card") +
+            actionIconBtn("del", 'data-action="logout"', "Keluar") +
           '</div>' +
         '</div>' +
       '</div>'
@@ -3822,8 +3954,11 @@
           '</select></div>' +
           aksesHtml +
         '</div>' +
-        '<div class="modal-foot"><button type="button" class="btn btn-soft" data-action="close-modal">Batal</button>' +
-        '<button type="submit" class="btn btn-primary">Simpan Perubahan</button></div>' +
+        '<div class="modal-foot">' +
+          '<button type="button" class="btn btn-outline" data-action="open-upload-profile-photo" data-id="' + esc(u.id) + '" data-nama="' + esc(u.nama) + '" style="margin-right:auto">Upload &amp; Crop Foto</button>' +
+          '<button type="button" class="btn btn-soft" data-action="close-modal">Batal</button>' +
+          '<button type="submit" class="btn btn-primary">Simpan Perubahan</button>' +
+        '</div>' +
       '</form>'
     );
   }
@@ -4738,6 +4873,15 @@
       return toast("Lengkapi catatan", "Temuan status R atau P wajib disertai catatan.", "warn");
     }
 
+    const waktuVal = $("meepWaktuInspeksi") ? $("meepWaktuInspeksi").value : "";
+    const isBack = isBackdateTime(waktuVal);
+    const alasanBackdate = $("meepAlasanBackdate") ? $("meepAlasanBackdate").value.trim() : "";
+    if (isBack && !alasanBackdate) {
+      if ($("meepBackdateBox")) $("meepBackdateBox").classList.remove("hidden");
+      if ($("meepAlasanBackdate")) $("meepAlasanBackdate").focus();
+      return toast("Lengkapi alasan backdate", "Pencatatan mundur wajib diisi alasannya untuk reviu supervisor.", "warn");
+    }
+
     const pt = state.meepSelectedPoint;
     const staged = state.meepPhotoStaging.slice(0, 6);
     const paramPhotos = state.meepParamPhotoStaging || {};
@@ -4780,7 +4924,9 @@
         p_status_hasil: finalStatus,
         p_nilai_ukur: nilaiUkur,
         p_catatan: catatan || null,
-        p_foto_paths: uploadedPaths
+        p_foto_paths: uploadedPaths,
+        p_waktu_inspeksi: parseLocalDateTimeWib(waktuVal),
+        p_alasan_backdate: isBack ? alasanBackdate : null
       });
       if (error) throw error;
       state.meepPhotoStaging = [];
@@ -5484,6 +5630,8 @@
           '<div class="field"><label for="emShift">Shift</label><select id="emShift" class="control">' +
             ["Harian", "08.00", "13.00", "16.00", "21.00"].map((s) => '<option value="' + s + '"' + ((ins.shift || "Harian") === s ? " selected" : "") + '>' + s + '</option>').join("") +
           '</select></div>' +
+          '<div class="field"><label for="emWaktuInspeksi">Tanggal &amp; Jam Inspeksi</label><input id="emWaktuInspeksi" class="control" type="datetime-local" value="' + esc(toLocalDateTimeInput(ins.dibuat_pada)) + '"></div>' +
+          '<div class="field"><label for="emAlasanBackdate">Alasan Backdate (Jika Mundur)</label><input id="emAlasanBackdate" class="control" value="' + esc(ins.alasan_backdate || "") + '" placeholder="Opsional jika waktu saat ini"></div>' +
           '<div class="field"><label for="emStatus">Status Kondisi</label><select id="emStatus" class="control">' +
             [["B", "B · Baik"], ["N", "N · Normal"], ["R", "R · Rusak"], ["P", "P · Perbaikan"], ["-", "- · Strip"]].map((p) => '<option value="' + p[0] + '"' + (ins.status_hasil === p[0] ? " selected" : "") + '>' + p[1] + '</option>').join("") +
           '</select></div>' +
@@ -5562,7 +5710,9 @@
         p_nilai_ukur: nilaiUkur,
         p_catatan: $("emCatatan").value.trim() || null,
         p_status_verifikasi: $("emVerif") ? $("emVerif").value : null,
-        p_foto_paths: finalPaths
+        p_foto_paths: finalPaths,
+        p_waktu_inspeksi: $("emWaktuInspeksi") ? parseLocalDateTimeWib($("emWaktuInspeksi").value) : null,
+        p_alasan_backdate: $("emAlasanBackdate") ? ($("emAlasanBackdate").value.trim() || null) : null
       });
       if (error) throw error;
       if (state.emRemovedPaths.length) {
@@ -7498,6 +7648,10 @@
       else if (e.target.id === "catalogPhotoSelect") { state.catalogPhotoFilter = e.target.value; state.catalogLimit = 24; loadCatalogAssets(); }
       else if (e.target.id === "meepCatSelect") { state.meepSelectedCategory = e.target.value; state.meepSelectedPoint = null; state.meepBnrpValues = {}; state.meepParamPhotoStaging = {}; render(); }
       else if (e.target.id === "meepPlanMonthSelect") { state.meepPlanMonth = Number(e.target.value || 1); render(false); }
+      else if (e.target.id === "meepWaktuInspeksi") {
+        const box = $("meepBackdateBox");
+        if (box) box.classList.toggle("hidden", !isBackdateTime(e.target.value));
+      }
       else if (e.target.id === "meepCamInput" || e.target.id === "meepGalInput") { addMeepStagingFiles(e.target.files); e.target.value = ""; }
       else if (e.target.hasAttribute("data-mparam-photo")) {
         const pk = e.target.getAttribute("data-mparam-photo");
@@ -7917,7 +8071,7 @@
       if (action === "verify-meep") return verifyMeepInspection(target.getAttribute("data-id"), target.getAttribute("data-status"));
       if (action === "print-meep-report") return printMeepReport();
       if (action === "refresh-logbook") return loadLogbookData();
-      if (action === "open-upload-profile-photo") return openUploadProfilePhotoModal();
+      if (action === "open-upload-profile-photo") return openUploadProfilePhotoModal(target.getAttribute("data-id"), target.getAttribute("data-nama"));
       if (action === "print-id-card") return printIdCard();
       if (action === "open-edit-user") return openEditUserModal(target.getAttribute("data-id"));
       if (action === "open-notifications") return openNotificationsModal();
@@ -7938,7 +8092,7 @@
         const u = state.user;
         const idSim = u.id_simetri || u.nip || "";
         openModal(
-          "Edit Profil & Email",
+          "Edit Profil & ID Card",
           "Perubahan email memerlukan verifikasi email baru.",
           '<form id="editProfileForm">' +
             '<div class="form-grid">' +
@@ -7947,7 +8101,14 @@
               '<div class="field"><label for="epEmail">Alamat Email</label><input id="epEmail" class="control" type="email" value="' + esc(u.email) + '" required></div>' +
               '<div class="field"><label for="epJab">Jabatan</label><input id="epJab" class="control" value="' + esc(u.jabatan || "") + '"></div>' +
               '<div class="field"><label for="epUnit">Unit Kerja</label><input id="epUnit" class="control" value="' + esc(u.unit_kerja || "") + '"></div>' +
-              '<div class="field span2"><label for="epHp">Nomor HP</label><input id="epHp" class="control" value="' + esc(u.nomor_hp || "") + '"></div>' +
+              '<div class="field"><label for="epHp">Nomor HP</label><input id="epHp" class="control" value="' + esc(u.nomor_hp || "") + '"></div>' +
+              '<div class="field"><label for="epTema">Tema ID Card</label><select id="epTema" class="control">' +
+                '<option value="maroon"' + ((u.id_card_tema || "maroon") === "maroon" ? " selected" : "") + '>Merah OJK (Standar)</option>' +
+                '<option value="navy"' + (u.id_card_tema === "navy" ? " selected" : "") + '>Biru Korporat</option>' +
+                '<option value="emerald"' + (u.id_card_tema === "emerald" ? " selected" : "") + '>Hijau Teknik MEEP</option>' +
+                '<option value="slate"' + (u.id_card_tema === "slate" ? " selected" : "") + '>Abu Eksekutif</option>' +
+              '</select></div>' +
+              '<div class="field span2"><label for="epCardNote">Catatan / Sub-judul ID Card</label><input id="epCardNote" class="control" value="' + esc(u.id_card_catatan || "") + '" placeholder="Contoh: Tim Pengadaan & Logistik OJK DIY"></div>' +
             '</div>' +
             '<div class="modal-foot"><button type="button" class="btn btn-soft" data-action="close-modal">Batal</button><button type="submit" class="btn btn-primary">Simpan Profil</button></div>' +
           '</form>'
@@ -7989,7 +8150,9 @@
         p_unit_kerja: $("epUnit").value.trim() || null,
         p_nomor_hp: $("epHp").value.trim() || null,
         p_email: newEmail || state.user.email,
-        p_foto_profil_path: null
+        p_foto_profil_path: null,
+        p_id_card_tema: $("epTema") ? $("epTema").value : "maroon",
+        p_id_card_catatan: $("epCardNote") ? ($("epCardNote").value.trim() || null) : null
       });
       if (rpcErr) throw rpcErr;
       const { data: fresh } = await state.sb.from("pengguna").select("*").eq("id", state.user.id).single();
@@ -8006,43 +8169,161 @@
     }
   }
 
-  function openUploadProfilePhotoModal() {
+  const profileCropState = { img: null, zoom: 1, rot: 0, offX: 0, offY: 0, targetUid: null, drag: false, startX: 0, startY: 0 };
+
+  function drawProfileCropCanvas() {
+    const cv = $("profileCropCanvas");
+    if (!cv || !profileCropState.img) return;
+    const ctx = cv.getContext("2d");
+    const W = cv.width, H = cv.height;
+    ctx.clearRect(0, 0, W, H);
+    const im = profileCropState.img;
+    const baseScale = Math.max(W / im.width, H / im.height);
+    const scale = baseScale * profileCropState.zoom;
+    ctx.save();
+    ctx.translate(W / 2 + profileCropState.offX, H / 2 + profileCropState.offY);
+    ctx.rotate((profileCropState.rot * Math.PI) / 180);
+    ctx.scale(scale, scale);
+    ctx.drawImage(im, -im.width / 2, -im.height / 2);
+    ctx.restore();
+  }
+
+  function openUploadProfilePhotoModal(targetUid, targetNama) {
+    const isOther = Boolean(targetUid && targetUid !== state.user.id);
+    profileCropState.img = null;
+    profileCropState.zoom = 1;
+    profileCropState.rot = 0;
+    profileCropState.offX = 0;
+    profileCropState.offY = 0;
+    profileCropState.targetUid = targetUid || state.user.id;
     openModal(
-      "Upload Foto Profil ID Card",
-      "Foto otomatis dikompres dan disimpan ke database.",
+      isOther ? ("Atur & Crop Foto: " + (targetNama || "Pegawai")) : "Upload & Crop Foto Profil",
+      "Geser foto di area bingkai, atur zoom/putar, lalu simpan hasil crop.",
       '<form id="uploadProfilePhotoForm">' +
-        '<div class="field"><label for="profilePhotoInput">Pilih Foto (JPG / PNG / WebP)</label><input id="profilePhotoInput" class="control" type="file" accept="image/*" required></div>' +
-        '<div class="modal-foot"><button type="button" class="btn btn-soft" data-action="close-modal">Batal</button><button type="submit" class="btn btn-primary">Unggah &amp; Simpan</button></div>' +
+        '<div class="photo-picker-row">' +
+          '<label class="photo-picker-btn" for="profilePhotoCamInput">Kamera</label>' +
+          '<label class="photo-picker-btn" for="profilePhotoInput">Pilih Galeri</label>' +
+        '</div>' +
+        '<input id="profilePhotoCamInput" type="file" accept="image/*" capture="user" class="hidden">' +
+        '<input id="profilePhotoInput" type="file" accept="image/*" class="hidden">' +
+        '<div id="cropWrapBox" class="hidden">' +
+          '<div class="crop-stage" id="profileCropStage">' +
+            '<canvas id="profileCropCanvas" width="260" height="260"></canvas>' +
+            '<div class="crop-guide-ring"></div>' +
+          '</div>' +
+          '<div class="crop-controls">' +
+            '<div class="crop-zoom-row"><span>Zoom</span><input id="profileCropZoom" type="range" min="1" max="3" step="0.05" value="1"><button type="button" id="profileCropRotateBtn" class="btn btn-outline btn-sm">Putar 90°</button></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="modal-foot"><button type="button" class="btn btn-soft" data-action="close-modal">Batal</button><button type="submit" id="profileCropSaveBtn" class="btn btn-primary" disabled>Simpan Foto Crop</button></div>' +
       '</form>'
     );
+
+    const loadCropFile = (file) => {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const im = new Image();
+        im.onload = () => {
+          profileCropState.img = im;
+          profileCropState.zoom = 1;
+          profileCropState.rot = 0;
+          profileCropState.offX = 0;
+          profileCropState.offY = 0;
+          if ($("profileCropZoom")) $("profileCropZoom").value = "1";
+          if ($("cropWrapBox")) $("cropWrapBox").classList.remove("hidden");
+          if ($("profileCropSaveBtn")) $("profileCropSaveBtn").disabled = false;
+          drawProfileCropCanvas();
+        };
+        im.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    };
+
+    if ($("profilePhotoInput")) $("profilePhotoInput").addEventListener("change", (ev) => loadCropFile(ev.target.files[0]));
+    if ($("profilePhotoCamInput")) $("profilePhotoCamInput").addEventListener("change", (ev) => loadCropFile(ev.target.files[0]));
+    if ($("profileCropZoom")) $("profileCropZoom").addEventListener("input", (ev) => {
+      profileCropState.zoom = Number(ev.target.value) || 1;
+      drawProfileCropCanvas();
+    });
+    if ($("profileCropRotateBtn")) $("profileCropRotateBtn").addEventListener("click", () => {
+      profileCropState.rot = (profileCropState.rot + 90) % 360;
+      drawProfileCropCanvas();
+    });
+    const stg = $("profileCropStage");
+    if (stg) {
+      stg.addEventListener("pointerdown", (ev) => {
+        profileCropState.drag = true;
+        profileCropState.startX = ev.clientX - profileCropState.offX;
+        profileCropState.startY = ev.clientY - profileCropState.offY;
+        stg.setPointerCapture(ev.pointerId);
+      });
+      stg.addEventListener("pointermove", (ev) => {
+        if (!profileCropState.drag) return;
+        profileCropState.offX = ev.clientX - profileCropState.startX;
+        profileCropState.offY = ev.clientY - profileCropState.startY;
+        drawProfileCropCanvas();
+      });
+      const endDrag = () => { profileCropState.drag = false; };
+      stg.addEventListener("pointerup", endDrag);
+      stg.addEventListener("pointercancel", endDrag);
+    }
   }
 
   async function handleUploadProfilePhotoSubmit(e) {
     e.preventDefault();
-    const f = $("profilePhotoInput") && $("profilePhotoInput").files[0];
-    if (!f) return;
-    setLoading(true, "Mengunggah foto profil", "");
+    if (!profileCropState.img) return toast("Pilih foto dahulu", "", "warn");
+    setLoading(true, "Memproses & mengunggah foto profil", "");
     try {
-      const comp = await compressImage(f);
-      const path = "profil/" + state.user.id + "_" + Date.now() + "." + comp.ext;
-      const { error: upErr } = await state.sb.storage.from("media-aset").upload(path, comp.blob, { contentType: comp.mime, upsert: true });
+      const out = document.createElement("canvas");
+      out.width = 400;
+      out.height = 400;
+      const octx = out.getContext("2d");
+      octx.fillStyle = "#ffffff";
+      octx.fillRect(0, 0, 400, 400);
+      const im = profileCropState.img;
+      const ratio = 400 / 260;
+      const baseScale = Math.max(260 / im.width, 260 / im.height) * ratio;
+      const scale = baseScale * profileCropState.zoom;
+      octx.save();
+      octx.translate(200 + profileCropState.offX * ratio, 200 + profileCropState.offY * ratio);
+      octx.rotate((profileCropState.rot * Math.PI) / 180);
+      octx.scale(scale, scale);
+      octx.drawImage(im, -im.width / 2, -im.height / 2);
+      octx.restore();
+      const blob = await new Promise((resolve) => out.toBlob(resolve, "image/jpeg", 0.86));
+      const targetUid = profileCropState.targetUid || state.user.id;
+      const path = "profil/" + targetUid + "_" + Date.now() + ".jpg";
+      const { error: upErr } = await state.sb.storage.from("media-aset").upload(path, blob, { contentType: "image/jpeg", upsert: true });
       if (upErr) throw upErr;
-      const { error: rpcErr } = await state.sb.rpc("simpan_profil_mandiri_simetri", {
-        p_nama: state.user.nama,
-        p_id_simetri: state.user.id_simetri || state.user.nip || null,
-        p_jabatan: state.user.jabatan || null,
-        p_unit_kerja: state.user.unit_kerja || null,
-        p_nomor_hp: state.user.nomor_hp || null,
-        p_email: state.user.email,
-        p_foto_profil_path: path
-      });
-      if (rpcErr) throw rpcErr;
-      state.user.foto_profil_path = path;
-      const { data: signed } = await state.sb.storage.from("media-aset").createSignedUrl(path, 3600);
-      state.profilePhotoUrl = signed && signed.signedUrl ? signed.signedUrl : "";
+
+      if (targetUid === state.user.id) {
+        const { error: rpcErr } = await state.sb.rpc("simpan_profil_mandiri_simetri", {
+          p_nama: state.user.nama,
+          p_id_simetri: state.user.id_simetri || state.user.nip || null,
+          p_jabatan: state.user.jabatan || null,
+          p_unit_kerja: state.user.unit_kerja || null,
+          p_nomor_hp: state.user.nomor_hp || null,
+          p_email: state.user.email,
+          p_foto_profil_path: path,
+          p_id_card_tema: state.user.id_card_tema || "maroon",
+          p_id_card_catatan: state.user.id_card_catatan || null
+        });
+        if (rpcErr) throw rpcErr;
+        state.user.foto_profil_path = path;
+        const { data: signed } = await state.sb.storage.from("media-aset").createSignedUrl(path, 3600);
+        state.profilePhotoUrl = signed && signed.signedUrl ? signed.signedUrl : "";
+      } else {
+        const { error: adminRpcErr } = await state.sb.rpc("simpan_foto_profil_admin_simetri", {
+          p_user_id: targetUid,
+          p_foto_profil_path: path
+        });
+        if (adminRpcErr) throw adminRpcErr;
+        await loadAdminData();
+      }
       closeModal();
       render(false);
-      toast("Foto profil diperbarui", "", "ok");
+      toast("Foto profil diperbarui", "Hasil crop tersimpan rapi.", "ok");
     } catch (err) {
       toast("Gagal unggah foto", err.message, "danger");
     } finally {
@@ -8053,10 +8334,12 @@
   function printIdCard() {
     const u = state.user;
     const idSim = u.id_simetri || u.nip || ("SIM-" + String(u.id || "").slice(0, 8).toUpperCase());
+    const tema = ["maroon", "navy", "emerald", "slate"].includes(u.id_card_tema) ? u.id_card_tema : "maroon";
+    const cardNote = u.id_card_catatan || (u.jabatan || "Pegawai") + " · " + (u.unit_kerja || "OJK DIY");
     const qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=96x96&data=" + encodeURIComponent("SIMETRI-ID|" + idSim + "|" + u.email);
     $("printArea").innerHTML =
       '<div style="max-width:460px;margin:24px auto">' +
-        '<div class="id-card-simetri">' +
+        '<div class="id-card-simetri theme-' + esc(tema) + '">' +
           '<div class="id-card-head">' +
             '<div class="id-card-brand">' +
               '<img src="https://ik.imagekit.io/logojkdiy/SIMETRI%20(2).png" alt="Logo OJK" width="36" height="36">' +
@@ -8073,6 +8356,7 @@
             '</div>' +
             '<div class="id-card-qr"><img src="' + qrUrl + '" alt="QR" width="84" height="84"></div>' +
           '</div>' +
+          '<div class="id-card-foot"><span>' + esc(cardNote) + '</span><span>OJK DIY</span></div>' +
         '</div>' +
       '</div>';
     window.print();
