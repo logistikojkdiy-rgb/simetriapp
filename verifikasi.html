@@ -3,41 +3,101 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Verifikasi Keabsahan Dokumen SIMETRI | OJK DIY</title>
+  <title>Verifikasi Keabsahan Dokumen SIMETRI | Kantor OJK DIY</title>
   <link rel="icon" type="image/png" href="./icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
-    :root { --accent:#7d1022; --ok:#0c7a4b; --ok-bg:#eafaf2; --danger:#b91c1c; --danger-bg:#fef2f2; --ink:#18181b; --muted:#52525b; --border:#e4e4e7; --bg:#f4f4f5; }
+    :root { --accent:#7d1022; --ok:#0c7a4b; --ok-bg:#eafaf2; --danger:#b91c1c; --danger-bg:#fef2f2; --ink:#18181b; --muted:#52525b; --border:#d4d4d8; --bg:#f4f4f5; }
     * { box-sizing:border-box; }
-    body { margin:0; font-family:'Plus Jakarta Sans',system-ui,sans-serif; background:var(--bg); color:var(--ink); padding:20px 14px 40px; }
-    .wrap { max-width:600px; margin:0 auto; }
-    .card { background:#fff; border:1px solid var(--border); border-radius:16px; overflow:hidden; box-shadow:0 8px 28px rgba(18,24,38,0.06); }
-    .head { background:var(--accent); color:#fff; padding:18px 20px; display:flex; align-items:center; justify-content:space-between; gap:12px; }
+    body { margin:0; font-family:'Plus Jakarta Sans',Arial,sans-serif; background:var(--bg); color:var(--ink); padding:20px 14px 44px; }
+    .wrap { max-width:680px; margin:0 auto; }
+    .card { background:#fff; border:1px solid var(--border); overflow:hidden; box-shadow:0 6px 24px rgba(18,24,38,0.06); }
+    .head { background:var(--accent); color:#fff; padding:16px 20px; display:flex; align-items:center; justify-content:space-between; gap:12px; }
     .brand { display:flex; align-items:center; gap:12px; }
-    .brand img { background:#fff; padding:4px 6px; border-radius:8px; height:38px; width:auto; object-fit:contain; }
-    .brand h1 { margin:0; font-size:14px; letter-spacing:0.04em; font-weight:800; }
-    .brand p { margin:2px 0 0; font-size:11px; opacity:0.88; }
+    .brand img { background:#fff; padding:4px 6px; height:38px; width:auto; object-fit:contain; }
+    .brand h1 { margin:0; font-size:13.5px; letter-spacing:0.04em; font-weight:800; }
+    .brand p { margin:2px 0 0; font-size:11px; opacity:0.9; }
     .body { padding:20px; }
     .lookup-form { display:flex; gap:8px; margin-bottom:16px; }
-    .lookup-form input { flex:1; min-height:42px; padding:0 12px; border:1px solid var(--border); border-radius:10px; font-family:'Fira Code',monospace; font-size:13px; text-transform:uppercase; }
-    .lookup-form button { min-height:42px; padding:0 16px; border:0; border-radius:10px; background:var(--accent); color:#fff; font-weight:700; font-size:13px; cursor:pointer; }
-    .status-banner { display:flex; align-items:center; gap:12px; padding:14px 16px; border-radius:12px; margin-bottom:16px; border:1px solid transparent; }
-    .status-banner.ok { background:var(--ok-bg); border-color:#a7f3d0; color:var(--ok); }
-    .status-banner.bad { background:var(--danger-bg); border-color:#fecaca; color:var(--danger); }
-    .status-banner svg { width:28px; height:28px; flex-shrink:0; }
-    .status-banner strong { display:block; font-size:14px; }
-    .status-banner span { font-size:12px; opacity:0.9; }
-    .meta-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-bottom:14px; }
-    @media (max-width:520px) { .meta-grid { grid-template-columns:1fr; } }
-    .meta-box { background:#fafafa; border:1px solid var(--border); border-radius:10px; padding:10px 12px; }
-    .meta-box span { display:block; font-size:10.5px; color:var(--muted); margin-bottom:3px; text-transform:uppercase; letter-spacing:0.04em; font-weight:600; }
-    .meta-box strong { display:block; font-size:13px; word-break:break-word; }
-    .mono { font-family:'Fira Code',monospace; }
-    .legal-note { padding:12px 14px; border-radius:10px; background:#fafafa; border-left:3px solid var(--accent); font-size:12px; line-height:1.55; color:var(--muted); }
+    .lookup-form input { flex:1; min-height:42px; padding:0 12px; border:1px solid var(--border); font-family:'Plus Jakarta Sans',Arial,sans-serif; font-size:13px; font-weight:600; text-transform:uppercase; }
+    .lookup-form button { min-height:42px; padding:0 18px; border:0; background:var(--accent); color:#fff; font-family:'Plus Jakarta Sans',Arial,sans-serif; font-weight:700; font-size:13px; cursor:pointer; }
+    .status-banner { display:flex; align-items:flex-start; gap:12px; padding:14px 16px; margin-bottom:14px; border:1px solid transparent; }
+    .status-banner.ok { background:var(--ok-bg); border-color:#86efac; color:var(--ok); }
+    .status-banner.bad { background:var(--danger-bg); border-color:#fca5a5; color:var(--danger); }
+    .status-banner svg { width:26px; height:26px; flex-shrink:0; margin-top:2px; }
+    .status-banner strong { display:block; font-size:14px; margin-bottom:2px; }
+    .status-banner span { display:block; font-size:12px; line-height:1.48; }
+    .origin-stamp { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; padding:10px 12px; border:1px solid #d4d4d8; border-left:3px solid var(--accent); background:#fafafa; margin-bottom:14px; font-size:12px; }
+    .origin-stamp .left strong { display:block; color:var(--ink); font-size:12px; }
+    .origin-stamp .left span { color:var(--muted); font-size:11px; }
+    .copy-actions { display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap; }
+    .btn-mini {
+      display:inline-flex; align-items:center; gap:5px;
+      padding:6px 10px; border:1px solid var(--accent); background:#fff; color:var(--accent);
+      font-family:'Plus Jakarta Sans',Arial,sans-serif; font-size:11px; font-weight:700; cursor:pointer; text-decoration:none;
+    }
+    .btn-mini.solid { background:var(--accent); color:#fff; }
+    .btn-mini svg { width:13px; height:13px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+    .meta-table { width:100%; border-collapse:collapse; margin-bottom:14px; font-size:12px; border-top:1.5px solid #18181b; border-bottom:1.5px solid #18181b; }
+    .meta-table td { padding:7px 10px; border:1px solid #d4d4d8; vertical-align:top; }
+    .meta-table td.k { width:34%; background:#fafafa; color:var(--muted); font-weight:600; font-size:11px; text-transform:uppercase; letter-spacing:0.03em; }
+    .meta-table td.v { color:var(--ink); font-weight:600; word-break:break-word; }
+    .legal-note { padding:11px 13px; background:#fafafa; border:1px solid #d4d4d8; border-left:3px solid var(--accent); font-size:11.5px; line-height:1.55; color:var(--muted); }
     .foot { margin-top:14px; text-align:center; font-size:11px; color:var(--muted); }
     .foot a { color:var(--accent); font-weight:700; text-decoration:none; }
+
+    /* Modal Pratinjau Salinan Ber-Watermark */
+    .wm-overlay { position:fixed; inset:0; z-index:999; background:rgba(15,23,42,0.65); display:none; align-items:center; justify-content:center; padding:14px; }
+    .wm-overlay.open { display:flex; }
+    .wm-dialog { width:min(880px,100%); max-height:92vh; background:#fff; border:1px solid #18181b; display:flex; flex-direction:column; overflow:hidden; }
+    .wm-head { padding:12px 16px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; gap:10px; background:#fafafa; }
+    .wm-head strong { font-size:13.5px; display:block; }
+    .wm-head span { font-size:11px; color:var(--muted); }
+    .wm-stage { flex:1; overflow:auto; background:#e4e4e7; padding:14px; }
+    .wm-sheet-wrap { position:relative; background:#fff; margin:0 auto; max-width:810px; padding:18px; border:1px solid #a1a1aa; overflow:hidden; }
+    .wm-layer {
+      position:absolute; inset:0; pointer-events:none; z-index:50;
+      display:grid; grid-template-columns:repeat(2,1fr); align-content:space-around; justify-items:center;
+      overflow:hidden; opacity:0.14;
+    }
+    .wm-stamp {
+      transform:rotate(-28deg); font-size:16px; font-weight:800; letter-spacing:0.12em;
+      color:#7d1022; text-align:center; line-height:1.35; padding:34px 12px; user-select:none; white-space:nowrap;
+    }
+    .wm-content { position:relative; z-index:10; }
+    .wm-content table { width:100%; border-collapse:collapse; font-size:9.5px; }
+    .wm-content th, .wm-content td { border:1px solid #18181b; padding:4px 5px; vertical-align:top; }
+    .wm-content .dbr-ojk-head { display:grid; grid-template-columns:120px 1fr 120px; align-items:center; margin-bottom:8px; }
+    .wm-content .dbr-ojk-head img { height:38px; width:auto; object-fit:contain; }
+    .wm-content .dbr-ojk-title { text-align:center; }
+    .wm-content .dbr-ojk-title h2 { margin:0; font-size:13px; }
+    .wm-content .dbr-ojk-meta { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px; font-size:9.5px; }
+    .wm-content .dbr-ojk-meta-row { display:grid; grid-template-columns:92px 8px 1fr; }
+    .wm-content .dbr-ojk-sign, .wm-content .dbr-sign-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:14px; margin-top:14px; text-align:center; font-size:9.5px; }
+    .wm-content .dbr-ojk-sign-space, .wm-content .dbr-sign-space { height:42px; }
+    .wm-content .dbr-ojk-notice { margin-top:10px; text-align:center; font-size:9px; font-style:italic; }
+    .wm-content .dbr-ojk-qr-wrap { display:flex; justify-content:flex-end; margin-top:8px; }
+    .wm-content .dbr-ojk-qr-box { display:inline-flex; align-items:center; gap:6px; border:1px solid #18181b; padding:3px 6px; font-size:8px; }
+    .wm-content .akum-kpi-grid { display:grid; grid-template-columns:repeat(4,1fr); border-top:1.5px solid #18181b; border-left:1px solid #a1a1aa; margin:8px 0; }
+    .wm-content .akum-kpi-cell { border-right:1px solid #a1a1aa; border-bottom:1px solid #a1a1aa; padding:6px 8px; background:#fafafa; font-size:9px; }
+    .wm-content .akum-kpi-cell strong { display:block; font-size:11px; }
+    .wm-content .akum-chart-box { border:1px solid #a1a1aa; padding:6px 8px; margin:8px 0; }
+    .wm-content img.report-mini-img, .wm-content .tbl-thumb-strip img { width:34px; height:34px; object-fit:cover; }
+    .wm-foot { padding:10px 16px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:10px; background:#fafafa; flex-wrap:wrap; }
+    .wm-foot small { font-size:11px; color:var(--muted); }
+
+    @media print {
+      body { background:#fff; padding:0; }
+      main.wrap { display:none !important; }
+      .wm-overlay { position:static; display:block !important; background:#fff; padding:0; }
+      .wm-dialog { width:100%; max-height:none; border:0; }
+      .wm-head, .wm-foot { display:none !important; }
+      .wm-stage { padding:0; background:#fff; overflow:visible; }
+      .wm-sheet-wrap { max-width:none; border:0; padding:0; }
+      .wm-layer { position:fixed; inset:0; opacity:0.13 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    }
   </style>
 </head>
 <body>
@@ -47,8 +107,8 @@
         <div class="brand">
           <img src="./logo-ojk.png" alt="Logo OJK">
           <div>
-            <h1>VERIFIKASI DOKUMEN RESMI</h1>
-            <p>SIMETRI · Kantor OJK Provinsi Daerah Istimewa Yogyakarta</p>
+            <h1>VERIFIKASI KEABSAHAN DOKUMEN</h1>
+            <p>SIMETRI · Kantor OJK Daerah Istimewa Yogyakarta</p>
           </div>
         </div>
       </div>
@@ -58,17 +118,58 @@
           <button type="submit">Cek Sah</button>
         </form>
         <div id="verifBody">
-          <p style="margin:0;font-size:13px;color:var(--muted)">Memeriksa keabsahan dokumen ke basis data SIMETRI OJK DIY...</p>
+          <p style="margin:0;font-size:13px;color:var(--muted)">Memeriksa keabsahan dokumen ke basis data SIMETRI Kantor OJK Daerah Istimewa Yogyakarta...</p>
         </div>
       </div>
     </div>
     <p class="foot">Sistem Inspeksi, Manajemen, dan Evaluasi Terpadu Rekam Inventaris · <a href="./">Buka Aplikasi SIMETRI</a></p>
   </main>
+
+  <div id="wmOverlay" class="wm-overlay" role="dialog" aria-modal="true" aria-label="Pratinjau Salinan Dokumen">
+    <div class="wm-dialog">
+      <div class="wm-head">
+        <div>
+          <strong id="wmTitle">Pratinjau Salinan Dokumen Terverifikasi</strong>
+          <span id="wmSub">Salinan ini dibubuhi watermark digital tipis sebagai bukti salinan sah dari SIMETRI.</span>
+        </div>
+        <button type="button" id="wmCloseBtn" class="btn-mini">Tutup</button>
+      </div>
+      <div class="wm-stage">
+        <div id="wmSheetWrap" class="wm-sheet-wrap">
+          <div id="wmLayer" class="wm-layer"></div>
+          <div id="wmContent" class="wm-content"></div>
+        </div>
+      </div>
+      <div class="wm-foot">
+        <small>Watermark tipis "SALINAN DIGITAL TERVERIFIKASI · SIMETRI OJK DIY" otomatis terpasang pada hasil PDF.</small>
+        <div class="copy-actions">
+          <button type="button" id="wmPrintBtn" class="btn-mini solid">
+            <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Unduh / Cetak Salinan PDF</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
     (function () {
       var SUPABASE_URL = "https://yolxkldylhxjzvttmaur.supabase.co";
       var SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlvbHhrbGR5bGh4anp2dHRtYXVyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcxNTQ5MDksImV4cCI6MjExMjczMDkwOX0.f900o9bDz3JpL7QzF_AzODQMTuIcjK9U1eHQSnzJsv0";
-      var esc = function (s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); };
+      var currentDoc = null;
+
+      var esc = function (s) {
+        return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      };
+      var cleanLabel = function (s) {
+        var r = String(s == null ? "" : s).replace(/_/g, " ").replace(/\s+/g, " ").trim();
+        return r || "-";
+      };
+      var sanitizeHtml = function (raw) {
+        return String(raw || "")
+          .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, "")
+          .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+      };
       var fmtWib = function (iso) {
         if (!iso) return "-";
         var d = new Date(iso);
@@ -76,14 +177,34 @@
         return d.toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }) + " WIB";
       };
 
+      function openCopyPreview() {
+        if (!currentDoc || !currentDoc.salinan_html) return;
+        document.getElementById("wmTitle").textContent = "Pratinjau Salinan PDF · " + currentDoc.nomor_dokumen;
+        document.getElementById("wmSub").textContent = currentDoc.judul + " (" + (currentDoc.ruangan_atau_periode || "-") + ")";
+        document.getElementById("wmContent").innerHTML = sanitizeHtml(currentDoc.salinan_html);
+        var wmText = "SALINAN DIGITAL TERVERIFIKASI<br>SIMETRI OJK DIY · " + esc(currentDoc.kode_verifikasi);
+        var stamps = "";
+        for (var i = 0; i < 10; i++) stamps += '<div class="wm-stamp">' + wmText + '</div>';
+        document.getElementById("wmLayer").innerHTML = stamps;
+        document.getElementById("wmOverlay").classList.add("open");
+      }
+
+      document.getElementById("wmCloseBtn").addEventListener("click", function () {
+        document.getElementById("wmOverlay").classList.remove("open");
+      });
+      document.getElementById("wmPrintBtn").addEventListener("click", function () {
+        window.print();
+      });
+
       async function verifyCode(rawCode) {
         var kode = String(rawCode || "").trim().toUpperCase();
         var box = document.getElementById("verifBody");
+        currentDoc = null;
         if (!kode) {
-          box.innerHTML = '<p style="margin:0;font-size:13px;color:var(--muted)">Masukkan kode verifikasi dokumen atau pindai QR Code pada cetakan resmi SIMETRI OJK DIY.</p>';
+          box.innerHTML = '<p style="margin:0;font-size:13px;color:var(--muted)">Masukkan kode verifikasi dokumen atau pindai QR Code pada cetakan resmi SIMETRI Kantor OJK Daerah Istimewa Yogyakarta.</p>';
           return;
         }
-        box.innerHTML = '<p style="margin:0;font-size:13px;color:var(--muted)">Memvalidasi kode <strong class="mono">' + esc(kode) + '</strong> ke server OJK DIY...</p>';
+        box.innerHTML = '<p style="margin:0;font-size:13px;color:var(--muted)">Memvalidasi kode <strong>' + esc(kode) + '</strong> ke server SIMETRI OJK DIY...</p>';
         try {
           var res = await fetch(SUPABASE_URL + "/rest/v1/rpc/cek_verifikasi_dokumen_simetri", {
             method: "POST",
@@ -99,34 +220,55 @@
             box.innerHTML =
               '<div class="status-banner bad">' +
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/></svg>' +
-                '<div><strong>DOKUMEN TIDAK TERDAFTAR / TIDAK SAH</strong><span>Kode <span class="mono">' + esc(kode) + '</span> tidak ditemukan pada register resmi SIMETRI.</span></div>' +
+                '<div><strong>DOKUMEN TIDAK TERDAFTAR / TIDAK SAH</strong><span>Kode <strong>' + esc(kode) + '</strong> tidak ditemukan pada register resmi SIMETRI Kantor OJK Daerah Istimewa Yogyakarta.</span></div>' +
               '</div>' +
-              '<div class="legal-note">' + esc((data && data.pesan) || "Periksa kembali penulisan kode verifikasi atau hubungi Admin Logistik Kantor OJK DIY.") + '</div>';
+              '<div class="legal-note">' + esc((data && data.pesan) || "Periksa kembali penulisan kode verifikasi atau hubungi Subbagian Logistik Kantor OJK Daerah Istimewa Yogyakarta.") + '</div>';
             return;
           }
 
+          currentDoc = data;
           var isSah = data.status === "SAH";
           var sig = data.penandatangan_json || {};
           var sigText = [sig.leftName, sig.rightName].filter(Boolean).join(" & ");
+          var copyBtnHtml = (isSah && data.has_salinan && data.salinan_html)
+            ? '<div class="copy-actions">' +
+                '<button type="button" id="btnPreviewCopy" class="btn-mini solid">' +
+                  '<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>' +
+                  '<span>Pratinjau &amp; Unduh Salinan PDF</span>' +
+                '</button>' +
+              '</div>'
+            : '<span style="font-size:11px;color:var(--muted)">Salinan PDF tersedia untuk dokumen yang dicetak pada versi terbaru.</span>';
+
           box.innerHTML =
             '<div class="status-banner ' + (isSah ? "ok" : "bad") + '">' +
               (isSah
                 ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>'
                 : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/></svg>') +
-              '<div><strong>' + (isSah ? "DOKUMEN SAH &amp; TERVERIFIKASI" : "DOKUMEN DICABUT") + '</strong><span>Tercatat resmi pada basis data SIMETRI Kantor OJK Provinsi DIY.</span></div>' +
+              '<div><strong>' + (isSah ? "DOKUMEN SAH &amp; TERVERIFIKASI" : "DOKUMEN DICABUT") + '</strong>' +
+              '<span>Dokumen ini benar diterbitkan dan dicetak secara elektronik melalui <strong>Aplikasi SIMETRI</strong> (Sistem Inspeksi, Manajemen, dan Evaluasi Terpadu Rekam Inventaris) Kantor OJK Daerah Istimewa Yogyakarta.</span></div>' +
             '</div>' +
-            '<div class="meta-grid">' +
-              '<div class="meta-box"><span>Kode Verifikasi</span><strong class="mono">' + esc(data.kode_verifikasi) + '</strong></div>' +
-              '<div class="meta-box"><span>Nomor Dokumen</span><strong class="mono">' + esc(data.nomor_dokumen) + '</strong></div>' +
-              '<div class="meta-box"><span>Jenis Dokumen</span><strong>' + esc(data.jenis_dokumen) + '</strong></div>' +
-              '<div class="meta-box"><span>Ruangan / Periode</span><strong>' + esc(data.ruangan_atau_periode || "-") + '</strong></div>' +
-              '<div class="meta-box"><span>Judul Dokumen</span><strong>' + esc(data.judul) + '</strong></div>' +
-              '<div class="meta-box"><span>Waktu Terbit</span><strong>' + esc(fmtWib(data.waktu_terbit)) + '</strong></div>' +
-              '<div class="meta-box"><span>Diterbitkan Oleh</span><strong>' + esc(data.diterbitkan_oleh_nama || "-") + '</strong></div>' +
-              '<div class="meta-box"><span>Sidik Jari Digital</span><strong class="mono">' + esc(data.sidik_jari || "-") + '</strong></div>' +
-              (sigText ? '<div class="meta-box" style="grid-column:1/-1"><span>Penandatangan</span><strong>' + esc(sigText) + '</strong></div>' : '') +
+            '<div class="origin-stamp">' +
+              '<div class="left"><strong>Salinan Digital Ber-Watermark</strong><span>Pratinjau dan unduh salinan dokumen dengan penanda salinan resmi.</span></div>' +
+              copyBtnHtml +
             '</div>' +
-            '<div class="legal-note">' + esc(data.ketentuan || "Dokumen ini sah sesuai ketentuan Kantor OJK Provinsi DIY.") + '</div>';
+            '<table class="meta-table">' +
+              '<tr><td class="k">Sumber Penerbitan</td><td class="v">Aplikasi SIMETRI · Kantor OJK Daerah Istimewa Yogyakarta</td></tr>' +
+              '<tr><td class="k">Kode Verifikasi</td><td class="v">' + esc(data.kode_verifikasi) + '</td></tr>' +
+              '<tr><td class="k">Nomor Dokumen</td><td class="v">' + esc(data.nomor_dokumen) + '</td></tr>' +
+              '<tr><td class="k">Jenis Dokumen</td><td class="v">' + esc(cleanLabel(data.jenis_dokumen)) + '</td></tr>' +
+              '<tr><td class="k">Judul Dokumen</td><td class="v">' + esc(data.judul) + '</td></tr>' +
+              '<tr><td class="k">Ruangan / Periode</td><td class="v">' + esc(data.ruangan_atau_periode || "-") + '</td></tr>' +
+              '<tr><td class="k">Jumlah Item / Data</td><td class="v">' + esc(String(data.total_item || 0)) + ' data tercatat</td></tr>' +
+              '<tr><td class="k">Diterbitkan Oleh</td><td class="v">' + esc(data.diterbitkan_oleh_nama || "-") + '</td></tr>' +
+              (sigText ? '<tr><td class="k">Penandatangan</td><td class="v">' + esc(sigText) + '</td></tr>' : '') +
+              '<tr><td class="k">Waktu Terbit</td><td class="v">' + esc(fmtWib(data.waktu_terbit)) + '</td></tr>' +
+              (data.ringkasan ? '<tr><td class="k">Ringkasan Isi</td><td class="v">' + esc(data.ringkasan) + '</td></tr>' : '') +
+              '<tr><td class="k">Sidik Jari Digital</td><td class="v">' + esc(data.sidik_jari || "-") + '</td></tr>' +
+            '</table>' +
+            '<div class="legal-note">' + esc(String(data.ketentuan || "Dokumen ini sah sesuai ketentuan Kantor OJK Daerah Istimewa Yogyakarta.").replace(/Provinsi\s+/gi, "")) + '</div>';
+
+          var btnCopy = document.getElementById("btnPreviewCopy");
+          if (btnCopy) btnCopy.addEventListener("click", openCopyPreview);
         } catch (err) {
           box.innerHTML =
             '<div class="status-banner bad"><div><strong>GAGAL TERHUBUNG KE SERVER</strong><span>' + esc(err && err.message ? err.message : "Periksa koneksi internet Anda.") + '</span></div></div>';

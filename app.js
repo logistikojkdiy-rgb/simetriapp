@@ -142,6 +142,12 @@
     meepRecapViewMode: "table",
     meepTitikViewMode: "table",
     meepCatViewMode: "table",
+    meepTitikQuery: "",
+    meepTitikFilterCat: "",
+    meepTitikFilterLantai: "",
+    meepTitikFilterStatus: "",
+    meepTitikSort: "lantai_asc",
+    lastAkumOpts: null,
     meepPhotoStaging: [],
     meepParamPhotoStaging: {},
     meepBnrpValues: {},
@@ -230,6 +236,33 @@
       const tb = new Date((b && (b[primaryKey] || (fallbackKey && b[fallbackKey]))) || 0).getTime();
       return (isNaN(ta) ? 0 : ta) - (isNaN(tb) ? 0 : tb);
     });
+  }
+
+  function floorRank(raw) {
+    const s = String(raw || "").trim().toLowerCase().replace(/\s+/g, " ");
+    if (!s || s === "-") return 999;
+    const bNum = s.match(/(?:basement|bsm|lt\.?\s*b|lantai\s*b|\bb)\s*([0-9]+)/i);
+    if (bNum) return -10 * Number(bNum[1]);
+    if (s.includes("semi basement") || s === "sb") return -2;
+    if (s.includes("basement") || s === "bsm") return -5;
+    if (s.includes("ground") || s === "gf" || s.includes("dasar")) return 0;
+    if (s.includes("rooftop") || s.includes("atap") || s.includes("dak") || s.includes("roof")) return 900;
+    if (s.includes("mezzanine") || s === "mz") return 15;
+    const lNum = s.match(/(?:lt\.?|lantai)\s*([0-9]+)/i) || s.match(/^([0-9]+)$/);
+    if (lNum) return Number(lNum[1]) * 10;
+    if (s.includes("luar") || s.includes("halaman") || s.includes("parkir") || s.includes("pos")) return 950;
+    return 800;
+  }
+
+  function actionIconBtn(kind, attrs, label) {
+    const icons = {
+      edit: '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+      off: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>',
+      on: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>',
+      del: '<svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>'
+    };
+    const tone = kind === "del" ? " tone-danger" : kind === "off" ? " tone-warn" : kind === "on" ? " tone-ok" : "";
+    return '<button type="button" class="btn-icon-mini' + tone + '" ' + attrs + '>' + (icons[kind] || "") + '<span>' + esc(label) + '</span></button>';
   }
 
   function csvCell(val) {
@@ -1748,7 +1781,8 @@
         p_ruangan_atau_periode: meta.periode || "-",
         p_total_item: Number(meta.totalItem || 0),
         p_penandatangan_json: meta.signers || {},
-        p_ringkasan: meta.ringkasan || ""
+        p_ringkasan: meta.ringkasan || "",
+        p_salinan_html: meta.salinanHtml || null
       });
     } catch (_) {}
   }
@@ -1792,45 +1826,46 @@
       return uniq.join(" / ") || "-";
     };
 
-    // Smart adaptive pagination: sesuaikan jumlah baris per halaman berdasarkan panjang teks
-    const rowWeight = (a) => {
-      const len = Math.max(String(a.nama_aset || "").length, fmtMerkTipe(a).length);
-      if (len > 95) return 2.4;
-      if (len > 55) return 1.75;
-      if (len > 32) return 1.3;
-      return 1;
+    // Kalkulasi tinggi baris presisi (mm aktual A4) agar tidak memotong prematur & tanpa ruang kosong boros
+    const rowHeightMm = (a) => {
+      const namaLen = String(a.nama_aset || "").trim().length;
+      const merkLen = fmtMerkTipe(a).length;
+      const kodeLen = String(a.kode_inventaris || "").trim().length;
+      const lines = Math.max(1, Math.ceil(namaLen / 24), Math.ceil(merkLen / 31), Math.ceil(kodeLen / 22));
+      return 3.0 + lines * 3.35;
     };
 
     const pages = [];
-    const maxBodyUnits = 27;
-    const maxFinalUnits = 17.5;
+    const maxBodyMm = 204;   // Area baris tabel halaman penuh A4 (~25-30 baris 1-line, ~20-24 baris sedang)
+    const maxFinalMm = 146;  // Area baris tabel halaman terakhir bersama pernyataan + 2 TTD + QR
     let cur = [];
-    let curUnits = 0;
+    let curMm = 0;
     list.forEach((a, idx) => {
-      const w = rowWeight(a);
-      if (cur.length && curUnits + w > maxBodyUnits) {
+      const h = rowHeightMm(a);
+      if (cur.length && curMm + h > maxBodyMm) {
         pages.push(cur);
         cur = [];
-        curUnits = 0;
+        curMm = 0;
       }
       cur.push({ a, no: idx + 1 });
-      curUnits += w;
+      curMm += h;
     });
     if (cur.length || !pages.length) {
-      if (cur.length && curUnits > maxFinalUnits) {
-        // Pecah halaman terakhir agar tanda tangan & QR tidak terpotong
+      if (cur.length && curMm > maxFinalMm) {
+        // Hanya pindahkan baris secukupnya ke halaman akhir agar TTD & QR muat rapi tanpa halaman kosong
+        let keepMm = 0;
         let splitIdx = cur.length;
-        let tailUnits = 0;
-        for (let i = cur.length - 1; i >= 0; i--) {
-          tailUnits += rowWeight(cur[i].a);
-          if (curUnits - tailUnits <= maxFinalUnits) { splitIdx = i; break; }
+        for (let i = 0; i < cur.length; i++) {
+          const h = rowHeightMm(cur[i].a);
+          if (keepMm + h > maxBodyMm - 4) { splitIdx = i; break; }
+          keepMm += h;
         }
-        if (splitIdx > 0 && splitIdx < cur.length) {
-          pages.push(cur.slice(0, splitIdx));
-          pages.push(cur.slice(splitIdx));
-        } else {
-          pages.push(cur);
+        if (splitIdx === cur.length) {
+          // Muat di halaman penuh tanpa TTD, pindahkan minimal 3 baris terakhir bersama TTD ke halaman berikutnya
+          splitIdx = Math.max(1, cur.length - 3);
         }
+        pages.push(cur.slice(0, splitIdx));
+        pages.push(cur.slice(splitIdx));
       } else {
         pages.push(cur);
       }
@@ -1862,7 +1897,7 @@
           '</div>' +
           '<div class="dbr-ojk-meta">' +
             '<div>' +
-              '<div class="dbr-ojk-meta-row"><span>Unit Kerja</span><span>:</span><strong>KANTOR OJK PROVINSI DAERAH ISTIMEWA YOGYAKARTA</strong></div>' +
+              '<div class="dbr-ojk-meta-row"><span>Unit Kerja</span><span>:</span><strong>KANTOR OJK DAERAH ISTIMEWA YOGYAKARTA</strong></div>' +
               '<div class="dbr-ojk-meta-row"><span>Kode Satker</span><span>:</span><span>213020000</span></div>' +
             '</div>' +
             '<div>' +
@@ -2472,9 +2507,9 @@
                   '<td><span class="badge badge-info">' + esc(cleanLabel(c.sub_modul)) + '</span></td>' +
                   '<td>' + esc(c.frekuensi) + '</td>' +
                   '<td>' + cnt + ' item' + (fotoCnt ? ' (' + fotoCnt + ' foto)' : '') + '</td>' +
-                  '<td><div class="row-actions">' +
-                    '<button type="button" class="btn btn-outline btn-sm" data-action="open-meep-cat-editor" data-kode="' + esc(c.kode) + '">Edit</button>' +
-                    '<button type="button" class="btn btn-danger btn-sm" data-action="delete-meep-cat" data-kode="' + esc(c.kode) + '" data-nama="' + esc(c.nama) + '">Hapus</button>' +
+                  '<td><div class="action-strip">' +
+                    actionIconBtn("edit", 'data-action="open-meep-cat-editor" data-kode="' + esc(c.kode) + '"', "Edit") +
+                    actionIconBtn("del", 'data-action="delete-meep-cat" data-kode="' + esc(c.kode) + '" data-nama="' + esc(c.nama) + '"', "Hapus") +
                   '</div></td>' +
                 '</tr>'
               );
@@ -2506,9 +2541,29 @@
 
       const catCards = catHead + (state.meepCatViewMode === "card" ? catCardGrid : catTable);
 
+      const uniqueFloors = Array.from(new Set(pts.map((p) => String(p.lantai || "-").trim()).filter(Boolean)))
+        .sort((a, b) => floorRank(a) - floorRank(b) || a.localeCompare(b, "id"));
+      const tQ = String(state.meepTitikQuery || "").trim().toLowerCase();
+      const filteredPts = pts.filter((p) => {
+        if (state.meepTitikFilterCat && p.kategori_kode !== state.meepTitikFilterCat) return false;
+        if (state.meepTitikFilterLantai && String(p.lantai || "-").trim() !== state.meepTitikFilterLantai) return false;
+        if (state.meepTitikFilterStatus === "aktif" && !p.aktif) return false;
+        if (state.meepTitikFilterStatus === "nonaktif" && p.aktif) return false;
+        if (tQ && !(String(p.nama_unit || "") + " " + String(p.kode_barcode || "") + " " + String(p.lokasi || "") + " " + String(p.lantai || "") + " " + cleanLabel(p.kategori_kode)).toLowerCase().includes(tQ)) return false;
+        return true;
+      }).sort((a, b) => {
+        const sMode = state.meepTitikSort || "lantai_asc";
+        if (sMode === "lantai_desc") {
+          return (floorRank(b.lantai) - floorRank(a.lantai)) || String(a.nama_unit || "").localeCompare(String(b.nama_unit || ""), "id");
+        }
+        if (sMode === "nama_asc") return String(a.nama_unit || "").localeCompare(String(b.nama_unit || ""), "id");
+        if (sMode === "cat_asc") return cleanLabel(a.kategori_kode).localeCompare(cleanLabel(b.kategori_kode), "id") || (floorRank(a.lantai) - floorRank(b.lantai));
+        return (floorRank(a.lantai) - floorRank(b.lantai)) || String(a.lantai || "").localeCompare(String(b.lantai || ""), "id") || String(a.nama_unit || "").localeCompare(String(b.nama_unit || ""), "id");
+      });
+
       const pointHead =
         '<div class="section-head" style="margin-top:0">' +
-          '<div><h3 style="margin:0;font-size:14.5px">Daftar Titik &amp; Perangkat</h3><p style="margin:2px 0 0;font-size:12px;color:var(--ink-muted)">' + pts.length + ' titik terdaftar</p></div>' +
+          '<div><h3 style="margin:0;font-size:14.5px">Daftar Titik &amp; Perangkat</h3><p style="margin:2px 0 0;font-size:12px;color:var(--ink-muted)">Menampilkan ' + filteredPts.length + ' dari ' + pts.length + ' titik terdaftar</p></div>' +
           '<div class="row-actions">' +
             '<div class="segmented-toggle" role="group" aria-label="Mode Tampilan Titik">' +
               '<button type="button" class="seg-btn' + (state.meepTitikViewMode === "table" ? " active" : "") + '" data-action="meep-titik-mode" data-val="table">' + ICONS.dbr + '<span>Tabel</span></button>' +
@@ -2517,51 +2572,73 @@
             '<button type="button" class="btn btn-outline btn-sm" data-action="open-meep-qr-gen">Cetak Semua QR</button>' +
             '<button type="button" class="btn btn-primary btn-sm" data-action="open-new-meep-point">+ Tambah Titik</button>' +
           '</div>' +
+        '</div>' +
+        '<div class="titik-filter-grid">' +
+          '<input id="meepTitikSearchInput" class="control" type="search" placeholder="Cari unit, barcode, lokasi..." value="' + esc(state.meepTitikQuery || "") + '">' +
+          '<select id="meepTitikLantaiSelect" class="control">' +
+            '<option value="">Semua Lantai (' + uniqueFloors.length + ')</option>' +
+            uniqueFloors.map((fl) => '<option value="' + esc(fl) + '"' + (state.meepTitikFilterLantai === fl ? " selected" : "") + '>' + esc(fl) + '</option>').join("") +
+          '</select>' +
+          '<select id="meepTitikCatSelect" class="control">' +
+            '<option value="">Semua Formulir</option>' +
+            cats.map((c) => '<option value="' + esc(c.kode) + '"' + (state.meepTitikFilterCat === c.kode ? " selected" : "") + '>' + esc(c.nama) + '</option>').join("") +
+          '</select>' +
+          '<select id="meepTitikStatusSelect" class="control">' +
+            '<option value="">Semua Status</option>' +
+            '<option value="aktif"' + (state.meepTitikFilterStatus === "aktif" ? " selected" : "") + '>Aktif</option>' +
+            '<option value="nonaktif"' + (state.meepTitikFilterStatus === "nonaktif" ? " selected" : "") + '>Nonaktif</option>' +
+          '</select>' +
+          '<select id="meepTitikSortSelect" class="control">' +
+            '<option value="lantai_asc"' + ((state.meepTitikSort || "lantai_asc") === "lantai_asc" ? " selected" : "") + '>Urut: Lantai (Bawah - Atas)</option>' +
+            '<option value="lantai_desc"' + (state.meepTitikSort === "lantai_desc" ? " selected" : "") + '>Urut: Lantai (Atas - Bawah)</option>' +
+            '<option value="nama_asc"' + (state.meepTitikSort === "nama_asc" ? " selected" : "") + '>Urut: Nama Unit (A-Z)</option>' +
+            '<option value="cat_asc"' + (state.meepTitikSort === "cat_asc" ? " selected" : "") + '>Urut: Formulir</option>' +
+          '</select>' +
         '</div>';
 
-      const pointTable = pts.length
+      const pointTable = filteredPts.length
         ? '<div class="table-wrap"><table class="excel-table">' +
             '<thead><tr><th>No</th><th>Kode Barcode</th><th>Nama Unit / Titik</th><th>Formulir</th><th>Lantai / Zona</th><th>Lokasi</th><th>Status</th><th>Aksi</th></tr></thead>' +
             '<tbody>' +
-              pts.map((p, idx) =>
+              filteredPts.map((p, idx) =>
                 '<tr>' +
                   '<td>' + (idx + 1) + '</td>' +
                   '<td class="mono" style="font-size:11.5px;color:var(--accent)">' + esc(p.kode_barcode) + '</td>' +
                   '<td><strong>' + esc(p.nama_unit) + '</strong></td>' +
                   '<td>' + esc(cleanLabel(p.kategori_kode)) + '</td>' +
-                  '<td>' + esc(p.lantai) + '</td>' +
+                  '<td><span class="badge badge-info">' + esc(p.lantai) + '</span></td>' +
                   '<td>' + esc(p.lokasi) + '</td>' +
                   '<td><span class="badge ' + (p.aktif ? "badge-ok" : "badge-danger") + '">' + (p.aktif ? "Aktif" : "Nonaktif") + '</span></td>' +
-                  '<td><div class="row-actions">' +
-                    '<button type="button" class="btn btn-outline btn-sm" data-action="edit-meep-point" data-id="' + esc(p.id) + '">Edit</button>' +
-                    '<button type="button" class="btn btn-soft btn-sm" data-action="toggle-meep-point" data-id="' + esc(p.id) + '" data-aktif="' + (p.aktif ? "1" : "0") + '">' + (p.aktif ? "Nonaktifkan" : "Aktifkan") + '</button>' +
-                    '<button type="button" class="btn btn-danger btn-sm" data-action="open-hard-delete" data-entity="meep_titik_perangkat" data-id="' + esc(p.id) + '" data-label="' + esc(p.kode_barcode + ' - ' + p.nama_unit) + '">Hapus</button>' +
+                  '<td><div class="action-strip">' +
+                    actionIconBtn("edit", 'data-action="edit-meep-point" data-id="' + esc(p.id) + '"', "Edit") +
+                    actionIconBtn(p.aktif ? "off" : "on", 'data-action="toggle-meep-point" data-id="' + esc(p.id) + '" data-aktif="' + (p.aktif ? "1" : "0") + '"', p.aktif ? "Off" : "On") +
+                    actionIconBtn("del", 'data-action="open-hard-delete" data-entity="meep_titik_perangkat" data-id="' + esc(p.id) + '" data-label="' + esc(p.kode_barcode + ' - ' + p.nama_unit) + '"', "Hapus") +
                   '</div></td>' +
                 '</tr>'
               ).join("") +
             '</tbody>' +
           '</table></div>'
-        : '<div class="card empty-state"><p>Belum ada titik MEEP terdaftar.</p></div>';
+        : '<div class="card empty-state"><p>Tidak ada titik MEEP yang sesuai dengan filter.</p></div>';
 
-      const pointCardGrid = pts.length
+      const pointCardGrid = filteredPts.length
         ? '<div class="grid g2">' +
-            pts.map((p) =>
+            filteredPts.map((p) =>
               '<div class="card" style="box-shadow:none">' +
                 '<div class="row-actions" style="justify-content:space-between">' +
                   '<span class="mono" style="font-size:11.5px;font-weight:700;color:var(--accent)">' + esc(p.kode_barcode) + '</span>' +
-                  '<span class="badge ' + (p.aktif ? "badge-ok" : "badge-danger") + '">' + (p.aktif ? "Aktif" : "Nonaktif") + '</span>' +
+                  '<div class="row-actions" style="gap:5px"><span class="badge badge-info">' + esc(p.lantai) + '</span><span class="badge ' + (p.aktif ? "badge-ok" : "badge-danger") + '">' + (p.aktif ? "Aktif" : "Nonaktif") + '</span></div>' +
                 '</div>' +
                 '<h3 style="margin:6px 0 4px;font-size:14px">' + esc(p.nama_unit) + '</h3>' +
-                '<p style="margin:0 0 10px;font-size:12px;color:var(--ink-muted)">' + esc(cleanLabel(p.kategori_kode)) + ' · ' + esc(p.lantai) + ' · ' + esc(p.lokasi) + '</p>' +
-                '<div class="row-actions">' +
-                  '<button type="button" class="btn btn-outline btn-sm" data-action="edit-meep-point" data-id="' + esc(p.id) + '">Edit</button>' +
-                  '<button type="button" class="btn btn-soft btn-sm" data-action="toggle-meep-point" data-id="' + esc(p.id) + '" data-aktif="' + (p.aktif ? "1" : "0") + '">' + (p.aktif ? "Nonaktifkan" : "Aktifkan") + '</button>' +
-                  '<button type="button" class="btn btn-danger btn-sm" data-action="open-hard-delete" data-entity="meep_titik_perangkat" data-id="' + esc(p.id) + '" data-label="' + esc(p.kode_barcode + ' - ' + p.nama_unit) + '">Hapus</button>' +
+                '<p style="margin:0 0 10px;font-size:12px;color:var(--ink-muted)">' + esc(cleanLabel(p.kategori_kode)) + ' · ' + esc(p.lokasi) + '</p>' +
+                '<div class="action-strip">' +
+                  actionIconBtn("edit", 'data-action="edit-meep-point" data-id="' + esc(p.id) + '"', "Edit") +
+                  actionIconBtn(p.aktif ? "off" : "on", 'data-action="toggle-meep-point" data-id="' + esc(p.id) + '" data-aktif="' + (p.aktif ? "1" : "0") + '"', p.aktif ? "Off" : "On") +
+                  actionIconBtn("del", 'data-action="open-hard-delete" data-entity="meep_titik_perangkat" data-id="' + esc(p.id) + '" data-label="' + esc(p.kode_barcode + ' - ' + p.nama_unit) + '"', "Hapus") +
                 '</div>' +
               '</div>'
             ).join("") +
           '</div>'
-        : '<div class="card empty-state"><p>Belum ada titik MEEP terdaftar.</p></div>';
+        : '<div class="card empty-state"><p>Tidak ada titik MEEP yang sesuai dengan filter.</p></div>';
 
       const pointCards = pointHead + (state.meepTitikViewMode === "card" ? pointCardGrid : pointTable);
 
@@ -2608,6 +2685,7 @@
             '<div class="pill-rail" style="flex:1;min-width:0">' +
               (isMgr
                 ? '<button type="button" class="btn btn-primary btn-sm" data-action="open-meep-print-builder">Cetak Laporan</button>' +
+                  '<button type="button" class="btn btn-outline btn-sm" data-action="open-meep-akumulasi">Laporan Akumulasi</button>' +
                   '<button type="button" class="btn btn-outline btn-sm" data-action="export-meep-excel">Excel</button>' +
                   '<button type="button" class="btn btn-soft btn-sm" data-action="open-meep-qr-gen">QR Titik</button>'
                 : '<span style="font-size:12px;color:var(--ink-muted)">Cetak laporan hanya tersedia untuk Supervisor dan Admin.</span>') +
@@ -4541,6 +4619,7 @@
       } catch (_) {}
     }
 
+    const dbrHtml = buildDbrPaperHtml(room, assets, nomorDbr, pct);
     await registerDocVerification({
       kode: nomorDbr,
       jenis: "DBR",
@@ -4549,10 +4628,11 @@
       periode: room.kode + " · " + room.nama,
       totalItem: assets.length,
       signers: sig,
-      ringkasan: "Total " + assets.length + " barang (" + pct + "% terverifikasi)"
+      ringkasan: "Total " + assets.length + " barang (" + pct + "% terverifikasi)",
+      salinanHtml: dbrHtml
     });
 
-    $("printArea").innerHTML = buildDbrPaperHtml(room, assets, nomorDbr, pct);
+    $("printArea").innerHTML = dbrHtml;
     await printAreaNow();
   }
 
@@ -5907,7 +5987,587 @@
       );
     }
 
-    return { html: sheetSections.join(""), countSheets: sheetSections.length };
+    const fullHtml = sheetSections.join("");
+    if (sheetSections.length) {
+      const bundleCode = "MEEP-REKAP-" + toLocalIso();
+      registerDocVerification({
+        kode: bundleCode,
+        jenis: "MEEP",
+        nomor: bundleCode,
+        judul: "Laporan Pemeliharaan dan Inspeksi MEEP",
+        periode: periodeLabel,
+        totalItem: filteredIns.length,
+        ringkasan: filteredIns.length + " inspeksi MEEP · " + filteredLap.length + " laporan kerja",
+        salinanHtml: fullHtml
+      });
+    }
+    return { html: fullHtml, countSheets: sheetSections.length };
+  }
+
+  // ==================== LAPORAN AKUMULASI MULTI-PERIODE & KOMPONEN (WAVE P9) ====================
+  function defaultAggMethod(field) {
+    if (!field) return "sum";
+    if (field.type === "bnrp" || field.type === "select" || field.type === "text" || field.type === "foto") return "bnrp";
+    const keyU = (String(field.key || "") + " " + String(field.label || "")).toUpperCase();
+    if (/\b(VOLT|FREQ|PF|IR|IS|IT|SUHU|TEMP|TEKANAN|PRESSURE|AMP|ARUS|HUMID)\b/.test(keyU)) return "avg";
+    if (/\.(H)\b|\b(HARIAN|DAYA|PEMAKAIAN|SOLAR|BBM|BIAYA|KONSUMSI)\b/.test(keyU)) return "sum";
+    if (/\b(TOTAL|BP|LBP|KVARH|METER|STAND|PDAM|DEEPWELL|KWH|DNH)\b/.test(keyU)) return "selisih";
+    return "sum";
+  }
+
+  function renderAkumulasiCompList(catKode) {
+    const box = $("akumCompList");
+    const cat = (state.meepCategories || []).find((c) => c.kode === catKode);
+    if (!box) return;
+    const schema = cat && Array.isArray(cat.parameter_schema) ? cat.parameter_schema.filter((f) => f.type !== "foto") : [];
+    const titleInp = $("akumTitleInput");
+    if (titleInp && cat && !titleInp.dataset.touched) {
+      titleInp.value = "LAPORAN AKUMULASI " + cat.nama.toUpperCase();
+    }
+    // Isi opsi lantai berdasarkan titik di kategori ini
+    const flSel = $("akumLantaiSelect");
+    if (flSel) {
+      const catPts = (state.meepPoints || []).filter((p) => p.kategori_kode === catKode);
+      const fls = Array.from(new Set(catPts.map((p) => String(p.lantai || "-").trim()).filter(Boolean)))
+        .sort((a, b) => floorRank(a) - floorRank(b));
+      flSel.innerHTML = '<option value="">Semua Lantai / Titik</option>' +
+        fls.map((fl) => '<option value="' + esc(fl) + '">' + esc(fl) + '</option>').join("");
+    }
+    if (!schema.length) {
+      box.innerHTML = '<p style="margin:0;font-size:12px;color:var(--ink-muted)">Formulir ini belum memiliki komponen parameter ukur.</p>';
+      return;
+    }
+    box.innerHTML = schema.map((f) => {
+      const defM = defaultAggMethod(f);
+      const isNum = f.type === "number";
+      const opts = isNum
+        ? [["sum", "Total (Penjumlahan)"], ["selisih", "Selisih (Akhir - Awal)"], ["avg", "Rata-rata (Min/Maks)"]]
+        : [["bnrp", "Rekap Kondisi (B/N/R/P/-)"]];
+      return (
+        '<div class="akum-comp-row">' +
+          '<label><input type="checkbox" data-akum-comp="' + esc(f.key) + '" checked><span>' + esc(f.label) + (f.satuan ? ' <small style="color:var(--ink-muted)">(' + esc(f.satuan) + ')</small>' : '') + '</span></label>' +
+          '<select class="control" data-akum-method="' + esc(f.key) + '">' +
+            opts.map((o) => '<option value="' + o[0] + '"' + (defM === o[0] ? " selected" : "") + '>' + o[1] + '</option>').join("") +
+          '</select>' +
+        '</div>'
+      );
+    }).join("");
+  }
+
+  function updateAkumPeriodVisibility() {
+    const pType = $("akumPeriodType") ? $("akumPeriodType").value : "bulanan";
+    const mBox = $("akumMonthWrap");
+    const qBox = $("akumQuarterWrap");
+    const sBox = $("akumSemWrap");
+    const yBox = $("akumYearWrap");
+    const cBox = $("akumCustomWrap");
+    const dOpt = $("akumDailyOptWrap");
+    if (mBox) mBox.classList.toggle("hidden", pType !== "bulanan");
+    if (qBox) qBox.classList.toggle("hidden", pType !== "triwulan");
+    if (sBox) sBox.classList.toggle("hidden", pType !== "semester");
+    if (yBox) yBox.classList.toggle("hidden", pType === "kustom");
+    if (cBox) cBox.classList.toggle("hidden", pType !== "kustom");
+    if (dOpt) dOpt.classList.toggle("hidden", pType === "bulanan" || pType === "kustom");
+  }
+
+  function openMeepAkumulasiModal() {
+    if (!isManagerRole()) return toast("Akses dibatasi", "Laporan akumulasi hanya tersedia untuk Admin atau Supervisor.", "warn");
+    const cats = state.meepCategories || [];
+    const defaultCat = state.meepFilterCat || (cats.find((c) => c.kode === "PLN") ? "PLN" : (cats[0] ? cats[0].kode : ""));
+    const now = new Date();
+    const curYr = now.getFullYear();
+    const curMo = now.getMonth() + 1;
+    const monthsId = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+
+    openModal(
+      "Laporan Akumulasi Multi-Periode",
+      "Pilih periode, formulir, dan komponen spesifik yang ingin dihitung akumulasinya.",
+      '<div id="meepAkumulasiBox">' +
+        '<div class="form-grid">' +
+          '<div class="field"><label for="akumPeriodType">Jenis Periode</label><select id="akumPeriodType" class="control">' +
+            '<option value="bulanan">Bulanan (Rincian Harian tgl 1-31)</option>' +
+            '<option value="triwulan">Triwulan (Rekap 3 Bulan)</option>' +
+            '<option value="semester">Semesteran (Rekap 6 Bulan)</option>' +
+            '<option value="tahunan">Tahunan (Rekap 12 Bulan)</option>' +
+            '<option value="kustom">Rentang Tanggal Kustom</option>' +
+          '</select></div>' +
+          '<div class="field" id="akumYearWrap"><label for="akumYear">Tahun</label><select id="akumYear" class="control">' +
+            [curYr - 1, curYr, curYr + 1].map((y) => '<option value="' + y + '"' + (y === curYr ? " selected" : "") + '>' + y + '</option>').join("") +
+          '</select></div>' +
+          '<div class="field" id="akumMonthWrap"><label for="akumMonth">Bulan</label><select id="akumMonth" class="control">' +
+            monthsId.map((m, i) => '<option value="' + (i + 1) + '"' + (i + 1 === curMo ? " selected" : "") + '>' + m + '</option>').join("") +
+          '</select></div>' +
+          '<div class="field hidden" id="akumQuarterWrap"><label for="akumQuarter">Triwulan</label><select id="akumQuarter" class="control">' +
+            '<option value="1">Triwulan I (Jan - Mar)</option><option value="2">Triwulan II (Apr - Jun)</option><option value="3">Triwulan III (Jul - Sep)</option><option value="4">Triwulan IV (Okt - Des)</option>' +
+          '</select></div>' +
+          '<div class="field hidden" id="akumSemWrap"><label for="akumSem">Semester</label><select id="akumSem" class="control">' +
+            '<option value="1">Semester I (Jan - Jun)</option><option value="2">Semester II (Jul - Des)</option>' +
+          '</select></div>' +
+          '<div class="field span2 hidden" id="akumCustomWrap"><div class="date-range-grid">' +
+            '<label class="date-field"><span>Dari Tanggal</span><input id="akumFrom" type="date" class="control" value="' + curYr + '-' + String(curMo).padStart(2, "0") + '-01"></label>' +
+            '<label class="date-field"><span>Sampai Tanggal</span><input id="akumTo" type="date" class="control" value="' + toLocalIso() + '"></label>' +
+          '</div></div>' +
+          '<div class="field"><label for="akumCatSelect">Formulir Ceklis / Logsheet</label><select id="akumCatSelect" class="control">' +
+            cats.map((c) => '<option value="' + esc(c.kode) + '"' + (c.kode === defaultCat ? " selected" : "") + '>' + esc(c.nama) + '</option>').join("") +
+          '</select></div>' +
+          '<div class="field"><label for="akumLantaiSelect">Filter Lantai (Opsional)</label><select id="akumLantaiSelect" class="control"><option value="">Semua Lantai / Titik</option></select></div>' +
+          '<div class="field span2"><label for="akumTitleInput">Judul Dokumen Resmi</label><input id="akumTitleInput" class="control" placeholder="Judul laporan resmi..."></div>' +
+        '</div>' +
+        '<div class="row-actions" style="justify-content:space-between;margin:10px 0 6px">' +
+          '<strong style="font-size:12.5px">Pilih Komponen &amp; Metode Hitung</strong>' +
+          '<div class="row-actions">' +
+            '<button type="button" class="btn btn-outline btn-sm" data-action="akum-comp-all">Pilih Semua</button>' +
+            '<button type="button" class="btn btn-soft btn-sm" data-action="akum-comp-none">Kosongkan</button>' +
+          '</div>' +
+        '</div>' +
+        '<div id="akumCompList" class="akum-comp-list"></div>' +
+        '<div style="display:grid;gap:6px;margin-top:10px">' +
+          '<label class="akses-item"><input type="checkbox" id="akumShowChart" checked><span>Sertakan Grafik Tren Batang SVG (Tajam saat Cetak PDF)</span></label>' +
+          '<label class="akses-item hidden" id="akumDailyOptWrap"><input type="checkbox" id="akumIncludeDaily"><span>Sertakan Lampiran Rincian Harian di Halaman Belakang</span></label>' +
+        '</div>' +
+      '</div>',
+      '<button type="button" class="btn btn-soft" data-action="close-modal">Batal</button>' +
+      '<button type="button" class="btn btn-primary" data-action="akum-run-preview">Pratinjau Laporan Resmi</button>',
+      true
+    );
+    renderAkumulasiCompList(defaultCat);
+    updateAkumPeriodVisibility();
+  }
+
+  function readAkumulasiOpts() {
+    const periodType = $("akumPeriodType") ? $("akumPeriodType").value : "bulanan";
+    const year = Number($("akumYear") ? $("akumYear").value : new Date().getFullYear());
+    const month = Number($("akumMonth") ? $("akumMonth").value : (new Date().getMonth() + 1));
+    const quarter = Number($("akumQuarter") ? $("akumQuarter").value : 1);
+    const semester = Number($("akumSem") ? $("akumSem").value : 1);
+    const fromDate = $("akumFrom") ? $("akumFrom").value : "";
+    const toDate = $("akumTo") ? $("akumTo").value : "";
+    const catKode = $("akumCatSelect") ? $("akumCatSelect").value : "";
+    const lantai = $("akumLantaiSelect") ? $("akumLantaiSelect").value : "";
+    const title = ($("akumTitleInput") ? $("akumTitleInput").value : "").trim();
+    const showChart = Boolean($("akumShowChart") && $("akumShowChart").checked);
+    const includeDaily = Boolean($("akumIncludeDaily") && $("akumIncludeDaily").checked);
+    const comps = [];
+    document.querySelectorAll("[data-akum-comp]:checked").forEach((chk) => {
+      const k = chk.getAttribute("data-akum-comp");
+      const sel = document.querySelector('[data-akum-method="' + k + '"]');
+      comps.push({ key: k, method: sel ? sel.value : "sum" });
+    });
+    return { periodType, year, month, quarter, semester, fromDate, toDate, catKode, lantai, title, showChart, includeDaily, comps };
+  }
+
+  function resolveAkumulasiRange(opts) {
+    const monthsId = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+    const yr = opts.year || new Date().getFullYear();
+    if (opts.periodType === "bulanan") {
+      const m = opts.month || 1;
+      const lastDay = new Date(yr, m, 0).getDate();
+      return {
+        start: new Date(yr, m - 1, 1, 0, 0, 0),
+        end: new Date(yr, m - 1, lastDay, 23, 59, 59),
+        label: monthsId[m - 1] + " " + yr,
+        groupByMonth: false,
+        months: [m]
+      };
+    }
+    if (opts.periodType === "triwulan") {
+      const q = opts.quarter || 1;
+      const sM = (q - 1) * 3 + 1;
+      const eM = sM + 2;
+      const lastDay = new Date(yr, eM, 0).getDate();
+      const roman = ["I", "II", "III", "IV"][q - 1] || "I";
+      return {
+        start: new Date(yr, sM - 1, 1, 0, 0, 0),
+        end: new Date(yr, eM - 1, lastDay, 23, 59, 59),
+        label: "Triwulan " + roman + " " + yr + " (" + monthsId[sM - 1] + " - " + monthsId[eM - 1] + ")",
+        groupByMonth: true,
+        months: [sM, sM + 1, eM]
+      };
+    }
+    if (opts.periodType === "semester") {
+      const sem = opts.semester || 1;
+      const sM = sem === 1 ? 1 : 7;
+      const eM = sem === 1 ? 6 : 12;
+      const lastDay = new Date(yr, eM, 0).getDate();
+      return {
+        start: new Date(yr, sM - 1, 1, 0, 0, 0),
+        end: new Date(yr, eM - 1, lastDay, 23, 59, 59),
+        label: "Semester " + (sem === 1 ? "I" : "II") + " " + yr + " (" + monthsId[sM - 1] + " - " + monthsId[eM - 1] + ")",
+        groupByMonth: true,
+        months: sem === 1 ? [1, 2, 3, 4, 5, 6] : [7, 8, 9, 10, 11, 12]
+      };
+    }
+    if (opts.periodType === "tahunan") {
+      return {
+        start: new Date(yr, 0, 1, 0, 0, 0),
+        end: new Date(yr, 11, 31, 23, 59, 59),
+        label: "Tahun " + yr + " (Januari - Desember)",
+        groupByMonth: true,
+        months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+      };
+    }
+    const s = opts.fromDate ? new Date(opts.fromDate + "T00:00:00") : new Date(yr, 0, 1);
+    const e = opts.toDate ? new Date(opts.toDate + "T23:59:59") : new Date();
+    return {
+      start: s,
+      end: e,
+      label: (opts.fromDate || "...") + " s.d. " + (opts.toDate || "..."),
+      groupByMonth: false,
+      months: []
+    };
+  }
+
+  function computeAggValues(rows, compKey, method) {
+    const nums = [];
+    const counts = { B: 0, N: 0, R: 0, P: 0, "-": 0 };
+    rows.forEach((r) => {
+      const nv = r.nilai_ukur && typeof r.nilai_ukur === "object" ? r.nilai_ukur : {};
+      const raw = nv[compKey];
+      if (method === "bnrp") {
+        const s = String(raw || r.status_hasil || "-").trim().toUpperCase();
+        if (counts[s] !== undefined) counts[s]++;
+        else counts["-"]++;
+      } else {
+        const n = Number(raw);
+        if (raw !== "" && raw !== null && raw !== undefined && !isNaN(n)) nums.push(n);
+      }
+    });
+    if (method === "bnrp") {
+      const summary = "B:" + counts.B + " N:" + counts.N + " R:" + counts.R + " P:" + counts.P + (counts["-"] ? " -:" + counts["-"] : "");
+      return { primary: rows.length, display: summary, sub: rows.length + " cek", counts };
+    }
+    if (!nums.length) return { primary: null, display: "-", sub: "0 data" };
+    const fmt = (v) => Number.isInteger(v) ? v.toLocaleString("id-ID") : v.toLocaleString("id-ID", { maximumFractionDigits: 2 });
+    if (method === "selisih") {
+      const first = nums[0];
+      const last = nums[nums.length - 1];
+      const delta = nums.length >= 2 ? (last - first) : last;
+      return { primary: delta, display: fmt(delta), sub: "Awal " + fmt(first) + " -> Akhir " + fmt(last) };
+    }
+    if (method === "avg") {
+      const avg = nums.reduce((a, b) => a + b, 0) / nums.length;
+      const mn = Math.min(...nums);
+      const mx = Math.max(...nums);
+      return { primary: avg, display: fmt(avg), sub: "Min " + fmt(mn) + " · Maks " + fmt(mx) };
+    }
+    const sum = nums.reduce((a, b) => a + b, 0);
+    return { primary: sum, display: fmt(sum), sub: nums.length + " entri" };
+  }
+
+  function buildAkumBarChartSvg(labels, values, unitLabel, titleText) {
+    const maxVal = Math.max(1, ...values.map((v) => Math.max(0, Number(v || 0))));
+    const w = 700;
+    const h = 152;
+    const padL = 46;
+    const padR = 14;
+    const padT = 16;
+    const padB = 30;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+    const n = Math.max(1, labels.length);
+    const step = plotW / n;
+    const barW = Math.max(8, Math.min(34, step * 0.62));
+    const fmtShort = (v) => v >= 1000 ? (v / 1000).toFixed(1) + "k" : (Number.isInteger(v) ? String(v) : v.toFixed(1));
+
+    const gridLines = [0, 0.5, 1].map((frac) => {
+      const y = padT + plotH * (1 - frac);
+      const val = maxVal * frac;
+      return '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (w - padR) + '" y2="' + y.toFixed(1) + '" stroke="#e4e4e7" stroke-width="1"/>' +
+        '<text x="' + (padL - 5) + '" y="' + (y + 3).toFixed(1) + '" text-anchor="end" font-size="8" fill="#52525b">' + esc(fmtShort(val)) + '</text>';
+    }).join("");
+
+    const bars = labels.map((lbl, i) => {
+      const v = Math.max(0, Number(values[i] || 0));
+      const bh = (v / maxVal) * plotH;
+      const x = padL + i * step + (step - barW) / 2;
+      const y = padT + plotH - bh;
+      return (
+        '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + Math.max(1, bh).toFixed(1) + '" fill="#7d1022"/>' +
+        (v > 0 ? '<text x="' + (x + barW / 2).toFixed(1) + '" y="' + (y - 3).toFixed(1) + '" text-anchor="middle" font-size="7.5" font-weight="600" fill="#18181b">' + esc(fmtShort(v)) + '</text>' : '') +
+        '<text x="' + (x + barW / 2).toFixed(1) + '" y="' + (h - 10) + '" text-anchor="middle" font-size="7.8" fill="#3f3f46">' + esc(lbl) + '</text>'
+      );
+    }).join("");
+
+    return (
+      '<div class="akum-chart-box">' +
+        '<div class="akum-chart-title">Grafik Tren: ' + esc(titleText) + (unitLabel ? ' (' + esc(unitLabel) + ')' : '') + '</div>' +
+        '<svg viewBox="0 0 ' + w + ' ' + h + '" width="100%" style="display:block;font-family:Plus Jakarta Sans,Arial,sans-serif">' +
+          gridLines +
+          '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (w - padR) + '" y2="' + (padT + plotH) + '" stroke="#18181b" stroke-width="1.2"/>' +
+          bars +
+        '</svg>' +
+      '</div>'
+    );
+  }
+
+  function buildMeepAkumulasiDoc(opts) {
+    const monthsShort = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+    const monthsFull = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+    const cat = (state.meepCategories || []).find((c) => c.kode === opts.catKode);
+    const schema = cat && Array.isArray(cat.parameter_schema) ? cat.parameter_schema : [];
+    const range = resolveAkumulasiRange(opts);
+
+    const matchedRows = sortChronoAsc((state.meepInspections || []).filter((r) => {
+      if (r.kategori_kode !== opts.catKode) return false;
+      if (opts.lantai && String(r.lantai || "-").trim() !== opts.lantai) return false;
+      const d = new Date(r.dibuat_pada);
+      return !isNaN(d.getTime()) && d >= range.start && d <= range.end;
+    }), "dibuat_pada");
+
+    const selectedComps = (opts.comps || []).map((c) => {
+      const f = schema.find((x) => x.key === c.key);
+      return f ? { ...f, method: c.method || defaultAggMethod(f) } : null;
+    }).filter(Boolean);
+
+    const docCode = "AKUM-" + String(opts.catKode || "MEEP").replace(/[^A-Z0-9]/g, "") + "-" + toLocalIso().replace(/-/g, "");
+    const verifUrl = buildVerifUrl(docCode);
+    const qrSrc = "https://api.qrserver.com/v1/create-qr-code/?size=60x60&margin=1&data=" + encodeURIComponent(verifUrl);
+    const docTitle = opts.title || ("LAPORAN AKUMULASI " + (cat ? cat.nama.toUpperCase() : cleanLabel(opts.catKode)));
+
+    // KPI Cards (ambil sampai 4 komponen utama)
+    const kpiHtml = '<div class="akum-kpi-grid">' +
+      selectedComps.slice(0, 4).map((f) => {
+        const res = computeAggValues(matchedRows, f.key, f.method);
+        const mLabel = f.method === "selisih" ? "Selisih" : f.method === "avg" ? "Rata-rata" : f.method === "bnrp" ? "Kondisi" : "Total";
+        return (
+          '<div class="akum-kpi-cell">' +
+            '<span>' + esc(f.label) + ' (' + mLabel + ')</span>' +
+            '<strong>' + esc(res.display) + (f.satuan && res.display !== "-" && f.method !== "bnrp" ? ' ' + esc(f.satuan) : '') + '</strong>' +
+            '<small>' + esc(res.sub) + '</small>' +
+          '</div>'
+        );
+      }).join("") +
+    '</div>';
+
+    // Susun baris tabel (per bulan untuk triwulan/semester/tahunan, harian tgl 1-31 untuk bulanan/kustom)
+    const tableRowsData = [];
+    let chartLabels = [];
+    let chartValues = [];
+    const primaryNumComp = selectedComps.find((f) => f.method !== "bnrp") || null;
+
+    if (range.groupByMonth) {
+      range.months.forEach((mo) => {
+        const mRows = matchedRows.filter((r) => (new Date(r.dibuat_pada).getMonth() + 1) === mo);
+        const cells = selectedComps.map((f) => {
+          const ag = computeAggValues(mRows, f.key, f.method);
+          return { text: ag.display, num: ag.primary };
+        });
+        tableRowsData.push({ label: monthsFull[mo - 1] + " " + opts.year, count: mRows.length, cells });
+        if (primaryNumComp) {
+          const pIdx = selectedComps.findIndex((x) => x.key === primaryNumComp.key);
+          chartLabels.push(monthsShort[mo - 1]);
+          chartValues.push(cells[pIdx] && cells[pIdx].num !== null ? cells[pIdx].num : 0);
+        }
+      });
+    } else {
+      matchedRows.forEach((r) => {
+        const d = new Date(r.dibuat_pada);
+        const tglShort = isNaN(d.getTime()) ? "-" : d.toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit" });
+        const nv = r.nilai_ukur && typeof r.nilai_ukur === "object" ? r.nilai_ukur : {};
+        const cells = selectedComps.map((f) => {
+          const raw = nv[f.key];
+          const text = raw !== undefined && raw !== null && raw !== "" ? String(raw) : (f.method === "bnrp" ? r.status_hasil : "-");
+          const num = Number(raw);
+          return { text, num: (!isNaN(num) && raw !== "" && raw !== null) ? num : null };
+        });
+        tableRowsData.push({
+          label: localDateWib(r.dibuat_pada) + (r.shift && r.shift !== "Harian" ? " · Shift " + r.shift : ""),
+          unit: r.nama_unit + " (" + r.lantai + ")",
+          petugas: r.teknisi_nama,
+          count: 1,
+          cells
+        });
+        if (primaryNumComp && chartLabels.length < 31) {
+          const pIdx = selectedComps.findIndex((x) => x.key === primaryNumComp.key);
+          chartLabels.push(tglShort);
+          chartValues.push(cells[pIdx] && cells[pIdx].num !== null ? cells[pIdx].num : 0);
+        }
+      });
+    }
+
+    const chartHtml = (opts.showChart && primaryNumComp && chartLabels.length > 0)
+      ? buildAkumBarChartSvg(chartLabels, chartValues, primaryNumComp.satuan || "", primaryNumComp.label)
+      : "";
+
+    const methodBadge = (m) => m === "selisih" ? "Selisih" : m === "avg" ? "Rata2" : m === "bnrp" ? "B/N/R/P/-" : "Total";
+    const theadHtml = range.groupByMonth
+      ? '<tr><th style="width:5%">No</th><th style="width:20%">Bulan</th><th style="width:9%">Entri</th>' +
+          selectedComps.map((f) => '<th>' + esc(f.label) + (f.satuan ? '<br><span style="font-size:7.5px;font-weight:500">(' + esc(f.satuan) + ' · ' + methodBadge(f.method) + ')</span>' : '<br><span style="font-size:7.5px;font-weight:500">' + methodBadge(f.method) + '</span>') + '</th>').join("") +
+        '</tr>'
+      : '<tr><th style="width:5%">No</th><th style="width:18%">Tanggal &amp; Shift</th><th style="width:18%">Unit / Lantai</th>' +
+          selectedComps.map((f) => '<th>' + esc(f.label) + (f.satuan ? '<br><span style="font-size:7.5px;font-weight:500">(' + esc(f.satuan) + ')</span>' : '') + '</th>').join("") +
+        '</tr>';
+
+    const tbodyHtml = tableRowsData.length
+      ? tableRowsData.map((row, idx) =>
+          '<tr>' +
+            '<td style="text-align:center">' + (idx + 1) + '</td>' +
+            '<td><strong>' + esc(row.label) + '</strong></td>' +
+            (range.groupByMonth ? '<td style="text-align:center">' + row.count + '</td>' : '<td>' + esc(row.unit || "-") + '</td>') +
+            row.cells.map((c) => '<td style="text-align:center">' + esc(c.text) + '</td>').join("") +
+          '</tr>'
+        ).join("")
+      : '<tr><td colspan="' + (3 + selectedComps.length) + '" style="text-align:center;padding:12px">Belum ada data tercatat pada periode ini.</td></tr>';
+
+    const tfootHtml =
+      '<tr>' +
+        '<th colspan="2" style="text-align:right">AKUMULASI PERIODE</th>' +
+        '<th style="text-align:center">' + matchedRows.length + ' data</th>' +
+        selectedComps.map((f) => {
+          const res = computeAggValues(matchedRows, f.key, f.method);
+          return '<th style="text-align:center">' + esc(res.display) + (f.satuan && res.display !== "-" && f.method !== "bnrp" ? ' ' + esc(f.satuan) : '') + '</th>';
+        }).join("") +
+      '</tr>';
+
+    let dailyAppendixHtml = "";
+    if (range.groupByMonth && opts.includeDaily && matchedRows.length) {
+      dailyAppendixHtml =
+        '<article class="dbr-paper print-sheet-break" style="font-family:Plus Jakarta Sans,Arial,sans-serif">' +
+          '<div style="display:flex;align-items:center;gap:12px;border-bottom:2px solid #7d1022;padding-bottom:8px;margin-bottom:10px">' +
+            '<img src="./logo-ojk.png" alt="Logo OJK" width="84" height="38" style="object-fit:contain">' +
+            '<div><div style="font-size:9.5px;font-weight:700;color:#7d1022;letter-spacing:0.06em">OTORITAS JASA KEUANGAN</div>' +
+              '<h2 style="text-align:left;margin:1px 0;font-size:13.5px">KANTOR OJK DAERAH ISTIMEWA YOGYAKARTA</h2>' +
+              '<div style="font-size:10px;color:#52525b">LAMPIRAN RINCIAN HARIAN · ' + esc(docTitle) + ' (' + esc(range.label.toUpperCase()) + ')</div></div>' +
+          '</div>' +
+          '<table class="dbr-table"><thead><tr><th>No</th><th>Tanggal</th><th>Unit / Lantai</th>' +
+            selectedComps.map((f) => '<th>' + esc(f.label) + '</th>').join("") +
+            '<th>Petugas</th></tr></thead><tbody>' +
+            matchedRows.map((r, idx) => {
+              const nv = r.nilai_ukur && typeof r.nilai_ukur === "object" ? r.nilai_ukur : {};
+              return '<tr><td style="text-align:center">' + (idx + 1) + '</td><td>' + esc(localDateWib(r.dibuat_pada)) + '</td><td>' + esc(r.nama_unit + " · " + r.lantai) + '</td>' +
+                selectedComps.map((f) => '<td style="text-align:center">' + esc(nv[f.key] !== undefined && nv[f.key] !== null && nv[f.key] !== "" ? String(nv[f.key]) : "-") + '</td>').join("") +
+                '<td>' + esc(r.teknisi_nama) + '</td></tr>';
+            }).join("") +
+          '</tbody></table>' +
+        '</article>';
+    }
+
+    const html =
+      '<article class="dbr-paper print-sheet-break" style="font-family:Plus Jakarta Sans,Arial,sans-serif">' +
+        '<div style="display:flex;align-items:center;gap:12px;border-bottom:2px solid #7d1022;padding-bottom:8px;margin-bottom:10px">' +
+          '<img src="./logo-ojk.png" alt="Logo OJK" width="84" height="38" style="object-fit:contain">' +
+          '<div>' +
+            '<div style="font-size:9.5px;font-weight:700;color:#7d1022;letter-spacing:0.06em">OTORITAS JASA KEUANGAN</div>' +
+            '<h2 style="text-align:left;margin:1px 0;font-size:13.5px">KANTOR OJK DAERAH ISTIMEWA YOGYAKARTA</h2>' +
+            '<div style="font-size:10px;color:#52525b">' + esc(docTitle) + '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="dbr-meta"><div>' +
+          '<div><strong>Nomor Dokumen:</strong> ' + esc(docCode) + '</div>' +
+          '<div><strong>Periode Laporan:</strong> ' + esc(range.label) + (opts.lantai ? ' · <strong>Lantai:</strong> ' + esc(opts.lantai) : '') + '</div>' +
+          '<div><strong>Formulir &amp; Komponen:</strong> ' + esc(cat ? cat.nama : cleanLabel(opts.catKode)) + ' (' + selectedComps.length + ' komponen terpilih · ' + matchedRows.length + ' entri)</div>' +
+        '</div></div>' +
+        kpiHtml +
+        chartHtml +
+        '<table class="dbr-table"><thead>' + theadHtml + '</thead><tbody>' + tbodyHtml + '</tbody><tfoot>' + tfootHtml + '</tfoot></table>' +
+        '<div class="dbr-sign-grid" style="grid-template-columns:repeat(3,1fr);gap:10px;font-size:9px;margin-top:14px">' +
+          '<div class="dbr-sign-box"><div>Disusun Oleh</div><div class="dbr-sign-space"></div><strong>' + esc(state.user.nama) + '</strong></div>' +
+          '<div class="dbr-sign-box"><div>Diperiksa Oleh</div><div class="dbr-sign-space"></div><strong>Penyelia MEEP</strong></div>' +
+          '<div class="dbr-sign-box"><div>Disetujui Oleh</div><div class="dbr-sign-space"></div><strong>Kepala Subbagian Logistik</strong></div>' +
+        '</div>' +
+        '<div style="margin-top:12px;padding-top:7px;border-top:1px solid #d4d4d8;display:flex;justify-content:flex-end;align-items:center;gap:8px;page-break-inside:avoid">' +
+          '<div style="text-align:right;font-size:8.5px;color:#52525b"><strong>Verifikasi Digital SIMETRI OJK DIY</strong><br><span class="mono">' + esc(docCode) + '</span></div>' +
+          '<img src="' + esc(qrSrc) + '" alt="QR Verifikasi" width="56" height="56" style="display:block;border:1px solid #000;padding:2px;background:#fff">' +
+        '</div>' +
+      '</article>' +
+      dailyAppendixHtml;
+
+    registerDocVerification({
+      kode: docCode,
+      jenis: "AKUMULASI_MEEP",
+      nomor: docCode,
+      judul: docTitle,
+      periode: range.label,
+      totalItem: matchedRows.length,
+      signers: { leftName: state.user.nama, rightName: "Kepala Subbagian Logistik" },
+      ringkasan: (cat ? cat.nama : cleanLabel(opts.catKode)) + " · " + selectedComps.length + " komponen · " + matchedRows.length + " data",
+      salinanHtml: html
+    });
+
+    return { html, docCode, docTitle, range, selectedComps, tableRowsData, matchedRows };
+  }
+
+  function openMeepAkumulasiPreview(opts) {
+    const cfg = opts || readAkumulasiOpts();
+    if (!cfg.comps || !cfg.comps.length) return toast("Pilih minimal 1 komponen", "Centang komponen yang ingin diakumulasikan.", "warn");
+    state.lastAkumOpts = cfg;
+    const res = buildMeepAkumulasiDoc(cfg);
+    openModal(
+      "Pratinjau Laporan Akumulasi",
+      res.range.label + " · " + res.matchedRows.length + " entri data",
+      '<div style="max-height:64vh;overflow:auto;background:#e4e4e7;padding:10px;border-radius:8px;display:grid;gap:12px">' + res.html + '</div>',
+      '<button type="button" class="btn btn-soft" data-action="open-meep-akumulasi">Ubah Filter</button>' +
+      '<button type="button" class="btn btn-outline" data-action="export-akum-word">Word (.doc)</button>' +
+      '<button type="button" class="btn btn-outline" data-action="export-akum-excel">Excel (.xlsx)</button>' +
+      '<button type="button" class="btn btn-outline" data-action="save-arsip-akum">Simpan PDF Supabase</button>' +
+      '<button type="button" class="btn btn-primary" data-action="print-akum-pdf">Cetak PDF A4</button>',
+      true
+    );
+  }
+
+  async function printMeepAkumulasiPdf() {
+    if (!state.lastAkumOpts) return;
+    setLoading(true, "Menyiapkan PDF Akumulasi A4", "");
+    try {
+      const { html } = buildMeepAkumulasiDoc(state.lastAkumOpts);
+      $("printArea").innerHTML = html;
+      await printAreaNow();
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function exportMeepAkumulasiWord() {
+    if (!state.lastAkumOpts) return;
+    const { html, docCode } = buildMeepAkumulasiDoc(state.lastAkumOpts);
+    const docHtml =
+      '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">' +
+      '<head><meta charset="utf-8"><style>@page Section1{size:21cm 29.7cm;margin:1.3cm;}div.Section1{page:Section1;}body{font-family:Arial,sans-serif;font-size:9pt;color:#18181b}table{width:100%;border-collapse:collapse}th,td{border:1px solid #18181b;padding:4px 6px}th{background:#f4f4f5;color:#18181b}</style></head>' +
+      '<body><div class="Section1">' + html + '</div></body></html>';
+    const blob = new Blob(["\ufeff" + docHtml], { type: "application/msword" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = docCode + ".doc";
+    a.click();
+    URL.revokeObjectURL(url);
+    toast("Dokumen Word diunduh", docCode + ".doc", "ok");
+  }
+
+  function exportMeepAkumulasiExcel() {
+    if (!state.lastAkumOpts) return;
+    if (!window.XLSX) return toast("Library Excel belum siap", "Muat ulang halaman.", "warn");
+    const res = buildMeepAkumulasiDoc(state.lastAkumOpts);
+    const rows = res.tableRowsData.map((r, idx) => {
+      const obj = { No: idx + 1, Periode: r.label };
+      if (res.range.groupByMonth) obj["Jumlah Data"] = r.count;
+      else obj["Unit / Lantai"] = r.unit || "-";
+      res.selectedComps.forEach((f, i) => {
+        obj[f.label + (f.satuan ? " (" + f.satuan + ")" : "")] = r.cells[i] ? r.cells[i].text : "-";
+      });
+      return obj;
+    });
+    const wb = window.XLSX.utils.book_new();
+    const ws = window.XLSX.utils.json_to_sheet(rows);
+    window.XLSX.utils.book_append_sheet(wb, ws, "Akumulasi");
+    window.XLSX.writeFile(wb, res.docCode + ".xlsx");
+    toast("Excel diunduh", res.docCode + ".xlsx", "ok");
+  }
+
+  async function saveArsipAkumulasiPdf() {
+    if (!state.lastAkumOpts) return;
+    setLoading(true, "Menyimpan PDF Akumulasi ke Supabase", "");
+    try {
+      const res = buildMeepAkumulasiDoc(state.lastAkumOpts);
+      await saveHtmlAsCompressedPdfArchive(res.html, {
+        jenis: "AKUMULASI_MEEP",
+        nomor: res.docCode,
+        judul: res.docTitle,
+        periode: res.range.label
+      });
+    } finally {
+      setLoading(false);
+    }
   }
 
   function openMeepPrintBuilderModal() {
@@ -5940,9 +6600,9 @@
         '</div>' +
       '</div>',
       '<button type="button" class="btn btn-soft" data-action="close-modal">Batal</button>' +
-      '<button type="button" class="btn btn-outline" data-action="meep-pb-run" data-mode="preview">Pratinjau</button>' +
-      '<button type="button" class="btn btn-outline" data-action="meep-pb-run" data-mode="word">Unduh Word</button>' +
-      '<button type="button" class="btn btn-primary" data-action="meep-pb-run" data-mode="pdf">Cetak PDF A4</button>'
+      '<button type="button" class="btn btn-primary" data-action="meep-pb-run" data-mode="preview">Pratinjau Sebelum Unduh</button>' +
+      '<button type="button" class="btn btn-outline" data-action="meep-pb-run" data-mode="word">Word</button>' +
+      '<button type="button" class="btn btn-outline" data-action="meep-pb-run" data-mode="pdf">PDF A4</button>'
     );
   }
 
@@ -6395,17 +7055,8 @@
     const docRef = "LAP-OJK-" + new Date().toISOString().slice(0, 10).replace(/-/g, "");
     const verifUrl = buildVerifUrl(docRef);
     const qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=60x60&margin=1&data=" + encodeURIComponent(verifUrl);
-    registerDocVerification({
-      kode: docRef,
-      jenis: "LAPORAN_KERJA",
-      nomor: docRef,
-      judul: "Rekapitulasi Laporan Kerja Teknisi dan Petugas",
-      periode: periodeLabel,
-      totalItem: laps.length,
-      ringkasan: laps.length + " kegiatan · Total biaya Rp " + totalBiaya.toLocaleString("id-ID")
-    });
 
-    return (
+    const htmlOut =
       '<article class="dbr-paper">' +
         '<div style="display:flex;align-items:center;gap:14px;border-bottom:2px solid #7d1022;padding-bottom:10px;margin-bottom:12px">' +
           '<img src="./logo-ojk.png" alt="Logo OJK" width="96" height="44" style="object-fit:contain">' +
@@ -6453,8 +7104,18 @@
           '</div>' +
           '<div class="dbr-qr-footer"><div><strong>Verifikasi Dokumen Resmi</strong><br>Scan QR untuk cek keabsahan</div><img src="' + qrUrl + '" alt="QR Verifikasi" width="48" height="48"></div>' +
         '</div>' +
-      '</article>'
-    );
+      '</article>';
+    registerDocVerification({
+      kode: docRef,
+      jenis: "LAPORAN_KERJA",
+      nomor: docRef,
+      judul: "Rekapitulasi Laporan Kerja Teknisi dan Petugas",
+      periode: periodeLabel,
+      totalItem: laps.length,
+      ringkasan: laps.length + " kegiatan · Total biaya Rp " + totalBiaya.toLocaleString("id-ID"),
+      salinanHtml: htmlOut
+    });
+    return htmlOut;
   }
 
   async function openLaporanOjkPreview() {
@@ -6784,6 +7445,8 @@
       else if (id === "logbookSearchInput") { state.logbookQuery = val; render(); refocus(id, val); }
       else if (id === "userSearchInput") { state.userQuery = val; render(); refocus(id, val); }
       else if (id === "auditSearchInput") { state.auditQuery = val; render(); refocus(id, val); }
+      else if (id === "meepTitikSearchInput") { state.meepTitikQuery = val; render(false); refocus(id, val); }
+      else if (id === "akumTitleInput") { e.target.dataset.touched = "1"; }
       else if (e.target.hasAttribute("data-biaya-uraian")) {
         const idx = Number(e.target.getAttribute("data-biaya-uraian"));
         if (state.lkDraftBiaya[idx]) state.lkDraftBiaya[idx].uraian = val;
@@ -6867,6 +7530,16 @@
       else if (e.target.id === "meepToInput") { state.meepFilterPreset = ""; state.meepFilterTo = e.target.value; render(false); }
       else if (e.target.id === "meepFilterCatSelect") { state.meepFilterCat = e.target.value; render(false); }
       else if (e.target.id === "meepFilterStatusSelect") { state.meepFilterStatus = e.target.value; render(false); }
+      else if (e.target.id === "meepTitikLantaiSelect") { state.meepTitikFilterLantai = e.target.value; render(false); }
+      else if (e.target.id === "meepTitikCatSelect") { state.meepTitikFilterCat = e.target.value; render(false); }
+      else if (e.target.id === "meepTitikStatusSelect") { state.meepTitikFilterStatus = e.target.value; render(false); }
+      else if (e.target.id === "meepTitikSortSelect") { state.meepTitikSort = e.target.value; render(false); }
+      else if (e.target.id === "akumPeriodType") { updateAkumPeriodVisibility(); }
+      else if (e.target.id === "akumCatSelect") {
+        const ti = $("akumTitleInput");
+        if (ti) delete ti.dataset.touched;
+        renderAkumulasiCompList(e.target.value);
+      }
       else if (e.target.id === "logbookFromInput") { state.logbookFilterPreset = ""; state.logbookFilterFrom = e.target.value; render(false); }
       else if (e.target.id === "logbookToInput") { state.logbookFilterPreset = ""; state.logbookFilterTo = e.target.value; render(false); }
       else if (e.target.id === "logbookCatSelect") { state.logbookCategory = e.target.value; render(false); }
@@ -7109,6 +7782,20 @@
       if (action === "open-review-laporan") return openReviewLaporanModal(target.getAttribute("data-id"), target.getAttribute("data-mode"));
       if (action === "edit-meep-inspeksi") return openEditMeepInspeksiModal(target.getAttribute("data-id"));
       if (action === "open-meep-print-builder") return openMeepPrintBuilderModal();
+      if (action === "open-meep-akumulasi") return openMeepAkumulasiModal();
+      if (action === "akum-comp-all") {
+        document.querySelectorAll("[data-akum-comp]").forEach((c) => { c.checked = true; });
+        return;
+      }
+      if (action === "akum-comp-none") {
+        document.querySelectorAll("[data-akum-comp]").forEach((c) => { c.checked = false; });
+        return;
+      }
+      if (action === "akum-run-preview") return openMeepAkumulasiPreview();
+      if (action === "print-akum-pdf") return printMeepAkumulasiPdf();
+      if (action === "export-akum-word") return exportMeepAkumulasiWord();
+      if (action === "export-akum-excel") return exportMeepAkumulasiExcel();
+      if (action === "save-arsip-akum") return saveArsipAkumulasiPdf();
       if (action === "meep-pb-all") {
         document.querySelectorAll('#meepPrintBuilderBox input[type="checkbox"]').forEach((c) => { c.checked = true; });
         return;
