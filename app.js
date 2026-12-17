@@ -177,6 +177,12 @@
     profilePhotoUrl: "",
     deferredInstallPrompt: null,
     swWaiting: null,
+    importBatches: [],
+    importDraft: null,
+    importBackupReady: false,
+    importBackupPath: "",
+    importMode: "merge",
+    importResetOpname: false,
     mediaStaging: [],
     sideMenuQuery: "",
     notifications: [],
@@ -1098,7 +1104,7 @@
     if (page === "meep") loadMeepData();
     if (page === "logbook") loadLogbookData();
     if (page === "users") loadUsersList();
-    if (page === "admin") { loadAuditLogs(); loadActivePeriod(); }
+    if (page === "admin") { loadAuditLogs(); loadActivePeriod(); loadImportBatches(); }
   }
 
   async function loadInitialData() {
@@ -1275,6 +1281,11 @@
   async function loadAuditLogs() {
     const { data, error } = await state.sb.from("log_audit").select("*").order("dibuat_pada", { ascending: false }).limit(120);
     if (!error && Array.isArray(data)) { state.auditLogs = data; render(); }
+  }
+
+  async function loadImportBatches() {
+    const { data, error } = await state.sb.from("log_impor_aset").select("*").order("dibuat_pada", { ascending: false }).limit(25);
+    if (!error && Array.isArray(data)) { state.importBatches = data; if (state.page === "admin") render(false); }
   }
 
   async function loadActivePeriod() {
@@ -2389,6 +2400,106 @@
     const q = state.auditQuery.toLowerCase();
     const logs = state.auditLogs.filter((l) => !q || (l.aktor_email + " " + l.aksi + " " + (l.target_id || "") + " " + (l.ringkasan || "")).toLowerCase().includes(q));
     const isSuper = state.user.peran === "super_admin";
+    const isMgr = isManagerRole();
+    const draft = state.importDraft;
+    const batches = state.importBatches || [];
+
+    const importReplaceSection = isMgr
+      ? collapseWrap(
+          "Export, Import & Smart Replace Master Aset (.xlsx Template Baku)",
+          draft
+            ? '<span class="badge badge-warn">Draft: ' + draft.rows.length + ' baris</span>'
+            : '<span class="badge badge-info">Backup &amp; Rollback Ready</span>',
+          '<div class="grid g2" style="margin-bottom:12px">' +
+            '<div class="card" style="box-shadow:none">' +
+              '<h3 style="margin:0 0 4px;font-size:14px">1. Unduh Template &amp; Arsip Sebelumnya</h3>' +
+              '<p style="margin:0 0 10px;font-size:12px;color:var(--ink-muted)">Unduh data tahun/periode berjalan sebagai Template Baku 4-sheet (.xlsx: Master Aset, Ruangan, Histori Lokasi, Panduan Kolom) sebelum mengedit kode atau mengganti data.</p>' +
+              '<div class="action-strip wrap">' +
+                actionIconBtn("download", 'data-action="export-master-xlsx"', "Unduh Master & Template (.xlsx)") +
+                actionIconBtn("ok", 'data-action="backup-before-import"', "Simpan Snapshot & Unduh Backup") +
+              '</div>' +
+              (state.importBackupReady
+                ? '<div style="margin-top:8px;font-size:11.5px;color:var(--ok);font-weight:600">Snapshot cadangan tersimpan di Supabase &amp; terunduh. Aman untuk Smart Replace.</div>'
+                : '<div style="margin-top:8px;font-size:11.5px;color:var(--ink-muted)">Mode <strong>Smart Replace</strong> mewajibkan simpan snapshot cadangan terlebih dahulu.</div>') +
+            '</div>' +
+            '<div class="card" style="box-shadow:none">' +
+              '<h3 style="margin:0 0 4px;font-size:14px">2. Upload Excel Sesuai Template Baku</h3>' +
+              '<p style="margin:0 0 10px;font-size:12px;color:var(--ink-muted)">Kolom wajib: <span class="mono">kode_inventaris, nama_aset, kode_ruangan, nama_ruangan, kondisi, jumlah</span>. Pertahankan kolom <span class="mono">id_sistem</span> untuk ubah kode tanpa duplikat.</p>' +
+              '<div class="row-actions" style="margin-bottom:8px;flex-wrap:wrap">' +
+                '<select id="importModeSel" class="control" style="max-width:210px;min-height:38px">' +
+                  '<option value="merge"' + (state.importMode === "merge" ? " selected" : "") + '>Merge / Update &amp; Tambah</option>' +
+                  '<option value="smart_replace"' + (state.importMode === "smart_replace" ? " selected" : "") + '>Smart Replace (Ganti Total Aman)</option>' +
+                '</select>' +
+                '<label class="akses-item"><input type="checkbox" id="importResetOpnameChk"' + (state.importResetOpname ? " checked" : "") + '><span>Reset Opname ke Belum Dipindai</span></label>' +
+              '</div>' +
+              '<input id="importAssetXlsxInput" type="file" accept=".xlsx,.xls" class="hidden">' +
+              '<div class="action-strip wrap">' +
+                '<label for="importAssetXlsxInput" class="btn-icon-mini tone-info" style="cursor:pointer">' +
+                  '<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>' +
+                  '<span>Pilih File Template .xlsx</span>' +
+                '</label>' +
+                (draft ? actionIconBtn("cancel", 'data-action="clear-import-draft"', "Bersihkan Draft") : '') +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          (draft
+            ? '<div class="card" style="box-shadow:none;border-color:var(--accent-border);background:#fff9fa;margin-bottom:12px">' +
+                '<div class="row-actions" style="justify-content:space-between;margin-bottom:8px">' +
+                  '<div><strong>Pratinjau Selisih (Dry-Run Diff): ' + esc(draft.fileName) + '</strong><p style="margin:2px 0 0;font-size:11.5px;color:var(--ink-muted)">Validasi header Template Baku lulus.</p></div>' +
+                  '<div class="action-strip wrap">' +
+                    (state.importMode === "smart_replace" && !state.importBackupReady
+                      ? actionIconBtn("ok", 'data-action="backup-before-import"', "Wajib Backup Dulu")
+                      : '') +
+                    '<button type="button" class="btn-icon-mini tone-primary" data-action="execute-import-aset"' + ((state.importMode === "smart_replace" && !state.importBackupReady) || draft.stats.duplikat > 0 ? " disabled" : "") + '><span>Terapkan (' + draft.rows.length + ' Aset)</span></button>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="kpi-strip" style="margin-bottom:10px">' +
+                  '<div class="kpi-box"><span>Aset Baru</span><strong>+' + draft.stats.baru + '</strong></div>' +
+                  '<div class="kpi-box"><span>Diperbarui</span><strong>~' + draft.stats.ubah + '</strong></div>' +
+                  '<div class="kpi-box"><span>Ubah Kode / Ruang</span><strong>' + (draft.stats.gantiKode + draft.stats.pindahRuang) + '</strong></div>' +
+                  '<div class="kpi-box"><span>' + (state.importMode === "smart_replace" ? "Diarsipkan" : "Ruangan Baru") + '</span><strong>' + (state.importMode === "smart_replace" ? ("-" + draft.stats.arsip) : ("+" + draft.stats.ruanganBaru)) + '</strong></div>' +
+                '</div>' +
+                (draft.stats.duplikat > 0 ? '<div style="padding:8px;border-radius:6px;background:var(--danger-bg);color:var(--danger);font-size:12px;margin-bottom:8px">Ditemukan <strong>' + draft.stats.duplikat + '</strong> kode_inventaris duplikat di file: ' + esc(draft.dupSample.join(", ")) + '. Perbaiki sebelum menerapkan.</div>' : '') +
+                '<div class="table-wrap"><table class="excel-table">' +
+                  '<thead><tr><th>No</th><th>Aksi</th><th>Kode Inventaris</th><th>Nama Aset</th><th>Ruangan</th><th>Kondisi</th></tr></thead>' +
+                  '<tbody>' +
+                    draft.preview.slice(0, 12).map((p, idx) =>
+                      '<tr><td>' + (idx + 1) + '</td><td><span class="badge ' + (p.badge || "badge-info") + '">' + esc(p.opLabel) + '</span></td><td class="mono">' + esc(p.kode) + '</td><td>' + esc(p.nama) + '</td><td>' + esc(p.ruang) + '</td><td>' + esc(p.kondisi) + '</td></tr>'
+                    ).join("") +
+                  '</tbody>' +
+                '</table></div>' +
+              '</div>'
+            : '') +
+          '<div class="row-actions" style="justify-content:space-between;margin-bottom:8px;flex-wrap:wrap">' +
+            '<strong style="font-size:13px">Riwayat Batch Impor, Snapshot &amp; Manajemen Ruangan</strong>' +
+            '<div class="action-strip wrap">' +
+              actionIconBtn("dbr", 'data-action="clean-empty-rooms"', "Nonaktifkan Ruangan Kosong") +
+              actionIconBtn("edit", 'data-action="open-merge-room"', "Gabung / Pindah Ruangan") +
+            '</div>' +
+          '</div>' +
+          (batches.length
+            ? '<div class="table-wrap"><table class="excel-table">' +
+                '<thead><tr><th>Waktu</th><th>Mode</th><th>Berkas</th><th>Ringkasan</th><th>Aktor</th><th>Status</th><th>Aksi</th></tr></thead>' +
+                '<tbody>' +
+                  batches.map((b) =>
+                    '<tr>' +
+                      '<td>' + esc(localDateWib(b.dibuat_pada)) + '</td>' +
+                      '<td><span class="badge badge-info">' + esc(cleanLabel(b.mode_impor)) + '</span></td>' +
+                      '<td>' + esc(b.nama_berkas || "-") + '</td>' +
+                      '<td style="font-size:11.5px">+' + b.jumlah_baru + ' baru · ~' + b.jumlah_ubah + ' ubah · ' + b.jumlah_ganti_kode + ' ganti kode · -' + b.jumlah_arsip + ' arsip</td>' +
+                      '<td>' + esc(b.aktor_nama) + '</td>' +
+                      '<td><span class="badge ' + (b.status === "dibatalkan_rollback" ? "badge-warn" : "badge-ok") + '">' + esc(cleanLabel(b.status)) + '</span></td>' +
+                      '<td><div class="action-strip">' +
+                        (b.snapshot_storage_path ? actionIconBtn("download", 'data-action="download-snapshot-xlsx" data-path="' + esc(b.snapshot_storage_path) + '" data-name="' + esc(b.nama_berkas || "snapshot") + '"', "Unduh Backup") : '') +
+                        (b.snapshot_storage_path && b.status === "selesai" ? actionIconBtn("revisi", 'data-action="rollback-import-batch" data-id="' + esc(b.id) + '" data-path="' + esc(b.snapshot_storage_path) + '" data-name="' + esc(b.nama_berkas || "batch") + '"', "Rollback") : '') +
+                      '</div></td>' +
+                    '</tr>'
+                  ).join("") +
+                '</tbody></table></div>'
+            : '<div style="font-size:12px;color:var(--ink-muted)">Belum ada riwayat impor/replace massal.</div>'),
+          true
+        )
+      : '';
 
     const desktopTable =
       '<div class="desktop-only-table table-wrap"><table class="table">' +
@@ -2456,12 +2567,14 @@
         '</div>',
         true
       ) +
+      importReplaceSection +
       collapseWrap(
         "Pusat Ekspor Data (CSV Siap Excel)",
-        '<span class="badge badge-info">8 tabel</span>',
+        '<span class="badge badge-info">9 tabel</span>',
         '<p style="margin:0 0 12px;font-size:12px;color:var(--ink-muted)">Unduh seluruh data operasional dengan proteksi anti-formula injection.</p>' +
         '<div class="row-actions">' +
           '<button type="button" class="btn btn-primary btn-sm" data-action="export-table" data-table="aset">Master Aset</button>' +
+          '<button type="button" class="btn btn-outline btn-sm" data-action="export-table" data-table="riwayat_lokasi_aset">Histori Lokasi Aset</button>' +
           '<button type="button" class="btn btn-outline btn-sm" data-action="export-table" data-table="log_scan">Riwayat Scan</button>' +
           '<button type="button" class="btn btn-outline btn-sm" data-action="export-table" data-table="pengajuan">Pengajuan</button>' +
           '<button type="button" class="btn btn-outline btn-sm" data-action="export-table" data-table="ruangan">Ruangan</button>' +
@@ -4510,13 +4623,38 @@
   async function openMediaAssetModal(kodeInv) {
     setLoading(true, "Memuat foto", "");
     try {
-      const { data: list, error } = await state.sb.from("media_aset").select("*").eq("kode_inventaris", kodeInv).order("dibuat_pada", { ascending: false });
+      const [{ data: list, error }, { data: histRows }] = await Promise.all([
+        state.sb.from("media_aset").select("*").eq("kode_inventaris", kodeInv).order("dibuat_pada", { ascending: false }),
+        state.sb.from("riwayat_lokasi_aset").select("*").eq("kode_inventaris", kodeInv).order("waktu_pindah", { ascending: false }).limit(25)
+      ]);
       if (error) throw error;
 
       const items = await Promise.all((list || []).map(async (m) => {
         const { data: signed } = await state.sb.storage.from("media-aset").createSignedUrl(m.storage_path, 3600);
         return { ...m, signedUrl: signed ? signed.signedUrl : "" };
       }));
+
+      const histHtml = Array.isArray(histRows) && histRows.length
+        ? collapseWrap(
+            "Jejak Lokasi & Riwayat Perpindahan Aset",
+            '<span class="badge badge-info">' + histRows.length + ' catatan</span>',
+            '<div class="table-wrap"><table class="excel-table">' +
+              '<thead><tr><th>Waktu</th><th>Dari Ruangan</th><th>Ke Ruangan</th><th>Sumber &amp; Aktor</th><th>Keterangan</th></tr></thead>' +
+              '<tbody>' +
+                histRows.map((h) =>
+                  '<tr>' +
+                    '<td>' + esc(localDateWib(h.waktu_pindah)) + '</td>' +
+                    '<td>' + esc(h.kode_ruangan_lama ? (h.kode_ruangan_lama + " · " + (h.nama_ruangan_lama || "")) : "-") + '</td>' +
+                    '<td><strong>' + esc(h.kode_ruangan_baru + " · " + h.nama_ruangan_baru) + '</strong></td>' +
+                    '<td>' + esc(h.sumber_perubahan) + '<br><span style="font-size:11px;color:var(--ink-muted)">' + esc(h.aktor_nama || "-") + '</span></td>' +
+                    '<td>' + esc(h.keterangan || "-") + '</td>' +
+                  '</tr>'
+                ).join("") +
+              '</tbody>' +
+            '</table></div>',
+            false
+          )
+        : '';
 
       const gridHtml = items.length
         ? '<div class="media-grid">' + items.map((m) =>
@@ -4543,7 +4681,7 @@
           '<input id="mediaGalInput" type="file" accept="image/*" multiple class="hidden">' +
           '<div id="mediaSelectedList"></div>' +
           '<button id="mediaUploadBtn" type="submit" class="btn btn-primary btn-block" style="margin-top:10px" disabled>Unggah Foto (<span id="mediaStageCount">0</span>)</button>' +
-        '</form>' + gridHtml,
+        '</form>' + gridHtml + (histHtml ? '<div style="margin-top:14px">' + histHtml + '</div>' : ''),
         '<button type="button" class="btn btn-soft" data-action="close-modal">Tutup</button>',
         true
       );
@@ -7741,6 +7879,13 @@
         order: "dibuat_pada",
         headers: ["Waktu", "Aktor", "Aksi", "Entitas", "Target", "Ringkasan"],
         map: (r) => [r.dibuat_pada, r.aktor_email, r.aksi, r.entitas, r.target_id, r.ringkasan]
+      },
+      riwayat_lokasi_aset: {
+        title: "Histori Perpindahan Lokasi Aset SIMETRI",
+        cols: "waktu_pindah, kode_inventaris, nama_aset, kode_ruangan_lama, nama_ruangan_lama, kode_ruangan_baru, nama_ruangan_baru, kode_inventaris_lama, sumber_perubahan, aktor_nama, keterangan",
+        order: "waktu_pindah",
+        headers: ["Waktu Pindah", "Kode Inventaris", "Nama Aset", "Ruangan Asal", "Nama Ruangan Asal", "Ruangan Tujuan", "Nama Ruangan Tujuan", "Kode Lama", "Sumber", "Aktor", "Keterangan"],
+        map: (r) => [r.waktu_pindah, r.kode_inventaris, r.nama_aset, r.kode_ruangan_lama, r.nama_ruangan_lama, r.kode_ruangan_baru, r.nama_ruangan_baru, r.kode_inventaris_lama, r.sumber_perubahan, r.aktor_nama, r.keterangan]
       }
     };
     const spec = specs[tableKind];
@@ -7893,6 +8038,7 @@
       else if (id === "reviewLaporanForm") handleReviewLaporanSubmit(e);
       else if (id === "meepPointForm") handleMeepPointSubmit(e);
       else if (id === "hardDeleteForm") handleHardDeleteSubmit(e);
+      else if (id === "mergeRoomForm") handleMergeRoomSubmit(e);
       else if (id === "editMeepInspeksiForm") handleEditMeepInspeksiSubmit(e);
     });
 
@@ -7940,6 +8086,9 @@
         const box = $("meepBackdateBox");
         if (box) box.classList.toggle("hidden", !isBackdateTime(e.target.value));
       }
+      else if (e.target.id === "importAssetXlsxInput") { const f = e.target.files[0]; e.target.value = ""; if (f) parseImportAssetXlsx(f); }
+      else if (e.target.id === "importModeSel") { state.importMode = e.target.value || "merge"; render(false); }
+      else if (e.target.id === "importResetOpnameChk") { state.importResetOpname = Boolean(e.target.checked); }
       else if (e.target.id === "meepCamInput" || e.target.id === "meepGalInput") { addMeepStagingFiles(e.target.files); e.target.value = ""; }
       else if (e.target.hasAttribute("data-mparam-photo")) {
         const pk = e.target.getAttribute("data-mparam-photo");
@@ -8078,7 +8227,7 @@
         await loadInitialData();
         if (state.page === "activity") await loadIssues();
         if (state.page === "users") await loadUsersList();
-        if (state.page === "admin") { await loadAuditLogs(); await loadActivePeriod(); }
+        if (state.page === "admin") { await loadAuditLogs(); await loadActivePeriod(); await loadImportBatches(); }
         if (state.page === "catalog") await loadCatalogSummary();
         if (state.page === "media") await loadMissingPhotoAssets();
         setLoading(false);
@@ -8389,6 +8538,14 @@
       if (action === "open-notifications") return openNotificationsModal();
       if (action === "mark-notif-read") return markNotifRead(target.getAttribute("data-id"), false);
       if (action === "mark-all-notifs-read") return markNotifRead(null, true);
+      if (action === "export-master-xlsx") return exportMasterAssetXlsx(false);
+      if (action === "backup-before-import") return exportMasterAssetXlsx(true);
+      if (action === "clear-import-draft") { state.importDraft = null; return render(false); }
+      if (action === "execute-import-aset") return executeImportMasterAset();
+      if (action === "download-snapshot-xlsx") return downloadSnapshotAsXlsx(target.getAttribute("data-path"), target.getAttribute("data-name"));
+      if (action === "rollback-import-batch") return rollbackImportBatch(target.getAttribute("data-id"), target.getAttribute("data-path"), target.getAttribute("data-name"));
+      if (action === "clean-empty-rooms") return cleanEmptyRoomsBatch();
+      if (action === "open-merge-room") return openMergeRoomModal();
       if (action === "open-new-period") return openNewPeriodModal();
       if (action === "run-diagnostic") {
         const { data, error } = await state.sb.rpc("ringkasan_beranda_simetri");
@@ -8667,6 +8824,353 @@
       toast("Sandi diperbarui", "", "ok");
     } catch (err) {
       toast("Gagal", err.message, "danger");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // EXPORT, TEMPLATE BAKU, IMPORT & ROLLBACK MASTER ASET
+  // --------------------------------------------------------------------------
+  const TEMPLATE_ASET_HEADERS = [
+    "id_sistem", "kode_inventaris", "nomor_aset", "inventory_bmn", "nama_aset",
+    "merek", "deskripsi_1", "deskripsi_2", "kategori",
+    "kode_ruangan", "nama_ruangan", "lokasi",
+    "tahun_perolehan", "jumlah", "kondisi", "nilai_perolehan", "nilai_buku",
+    "pengguna_aset", "status_opname"
+  ];
+  const REQUIRED_ASET_HEADERS = ["kode_inventaris", "nama_aset", "kode_ruangan", "nama_ruangan", "kondisi", "jumlah"];
+
+  async function fetchAllPagedRows(table, cols, orderCol, filterEq) {
+    const out = [];
+    let from = 0;
+    const step = 1000;
+    while (true) {
+      let q = state.sb.from(table).select(cols).order(orderCol, { ascending: true }).range(from, from + step - 1);
+      if (filterEq) q = q.eq(filterEq[0], filterEq[1]);
+      const { data, error } = await q;
+      if (error) throw error;
+      if (!data || !data.length) break;
+      out.push(...data);
+      if (data.length < step) break;
+      from += step;
+    }
+    return out;
+  }
+
+  function buildMasterWorkbookFromData(assets, rooms, historyRows) {
+    const wb = window.XLSX.utils.book_new();
+    const asetAoA = [TEMPLATE_ASET_HEADERS].concat(
+      assets.map((a) => [
+        a.id || "", a.kode_inventaris || "", a.nomor_aset || "", a.inventory_bmn || "",
+        a.nama_aset || "", a.merek || "-", a.deskripsi_1 || "", a.deskripsi_2 || "",
+        a.kategori || "Peralatan Kantor", a.kode_ruangan || "UMUM", a.nama_ruangan || "TANPA RUANGAN",
+        a.lokasi || "2302A", a.tahun_perolehan || "", Number(a.jumlah || 1),
+        a.kondisi || "Baik", Number(a.nilai_perolehan || 0), Number(a.nilai_buku || 0),
+        a.pengguna_aset || "KOYK", a.status_opname || "Belum Dipindai"
+      ])
+    );
+    const wsAset = window.XLSX.utils.aoa_to_sheet(asetAoA);
+    wsAset["!cols"] = TEMPLATE_ASET_HEADERS.map((h) => ({ wch: h === "id_sistem" ? 38 : h.includes("nama") ? 28 : 18 }));
+    window.XLSX.utils.book_append_sheet(wb, wsAset, "MASTER_ASET");
+
+    const roomAoA = [["kode", "nama", "lokasi", "lantai", "penanggung_jawab", "aktif"]].concat(
+      rooms.map((r) => [r.kode || "", r.nama || "", r.lokasi || "", r.lantai || "-", r.penanggung_jawab || "-", r.aktif === false ? "false" : "true"])
+    );
+    window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.aoa_to_sheet(roomAoA), "DAFTAR_RUANGAN");
+
+    const histAoA = [["waktu_pindah", "kode_inventaris", "nama_aset", "kode_ruangan_lama", "nama_ruangan_lama", "kode_ruangan_baru", "nama_ruangan_baru", "kode_inventaris_lama", "sumber_perubahan", "aktor_nama", "keterangan"]].concat(
+      (historyRows || []).map((h) => [
+        h.waktu_pindah || "", h.kode_inventaris || "", h.nama_aset || "",
+        h.kode_ruangan_lama || "", h.nama_ruangan_lama || "",
+        h.kode_ruangan_baru || "", h.nama_ruangan_baru || "",
+        h.kode_inventaris_lama || "", h.sumber_perubahan || "",
+        h.aktor_nama || "", h.keterangan || ""
+      ])
+    );
+    window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.aoa_to_sheet(histAoA), "HISTORI_LOKASI_ASET");
+
+    const guideAoA = [
+      ["KOLOM", "WAJIB", "KETERANGAN PENGISIAN TEMPLATE BAKU SIMETRI"],
+      ["id_sistem", "JANGAN UBAH", "UUID database. Biarkan utuh saat mengedit kode/ruangan agar foto & histori tetap tersambung. Kosongkan hanya untuk aset baru."],
+      ["kode_inventaris", "YA", "Kode unik barang/BMN. Boleh diubah manual asalkan id_sistem tetap dipertahankan."],
+      ["kode_ruangan & nama_ruangan", "YA", "Jika memakai kode ruangan baru, ruangan otomatis dibuat dan tertaut ke DBR."],
+      ["kondisi", "YA", "Isi salah satu: Baik | Rusak Ringan | Rusak Berat | Tidak Ditemukan (juga menerima RR / RB / TD)."],
+      ["status_opname", "OPSIONAL", "Belum Dipindai | Terverifikasi | Mutasi | Kendala."]
+    ];
+    window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.aoa_to_sheet(guideAoA), "PANDUAN_KOLOM");
+    return wb;
+  }
+
+  async function exportMasterAssetXlsx(saveSnapshotToSupabase) {
+    if (!isManagerRole()) return toast("Akses dibatasi", "Khusus Super Admin atau Supervisor.", "warn");
+    if (!window.XLSX) return toast("Pustaka Excel belum siap", "Muat ulang halaman.", "warn");
+    setLoading(true, saveSnapshotToSupabase ? "Membuat arsip Excel & menyimpan snapshot Supabase" : "Menyiapkan Template Baku Excel (.xlsx)", "");
+    try {
+      const [assets, rooms, hist] = await Promise.all([
+        fetchAllPagedRows("aset", "*", "kode_inventaris", ["status_data", "aktif"]),
+        fetchAllPagedRows("ruangan", "*", "kode"),
+        fetchAllPagedRows("riwayat_lokasi_aset", "*", "waktu_pindah").catch(() => [])
+      ]);
+      const wb = buildMasterWorkbookFromData(assets, rooms, hist);
+      const stamp = toLocalIso() + "_" + Date.now().toString().slice(-4);
+      const fileName = (saveSnapshotToSupabase ? "BACKUP_TAHUNAN_ASET_SIMETRI_" : "TEMPLATE_MASTER_ASET_SIMETRI_") + stamp + ".xlsx";
+      window.XLSX.writeFile(wb, fileName);
+
+      if (saveSnapshotToSupabase) {
+        const snapPayload = JSON.stringify({ dibuat_pada: new Date().toISOString(), oleh: state.user.nama, rooms, assets });
+        const snapBlob = new Blob([snapPayload], { type: "application/json" });
+        const snapPath = "arsip-impor/snapshot_" + stamp + ".json";
+        const { error: upErr } = await state.sb.storage.from("media-aset").upload(snapPath, snapBlob, { contentType: "application/json", upsert: true });
+        if (upErr) throw upErr;
+        state.importBackupReady = true;
+        state.importBackupPath = snapPath;
+        render(false);
+        toast("Backup & Snapshot tersimpan", fileName + " terunduh & siap untuk Smart Replace.", "ok");
+      } else {
+        toast("Template Master Aset diunduh", assets.length + " aset + " + rooms.length + " ruangan + histori siap diedit.", "ok");
+      }
+    } catch (err) {
+      toast("Gagal ekspor Excel", err.message, "danger");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function parseImportAssetXlsx(file) {
+    if (!window.XLSX) return toast("Pustaka Excel belum siap", "Muat ulang halaman.", "warn");
+    setLoading(true, "Memvalidasi Template Baku Excel & menghitung selisih", "");
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = window.XLSX.read(buf, { type: "array" });
+      const sheetName = wb.SheetNames.includes("MASTER_ASET") ? "MASTER_ASET" : wb.SheetNames[0];
+      const rawRows = window.XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: "" });
+      if (!rawRows.length) throw new Error("Sheet " + sheetName + " kosong.");
+
+      const headers = Object.keys(rawRows[0]).map((h) => String(h).trim().toLowerCase());
+      const missing = REQUIRED_ASET_HEADERS.filter((req) => !headers.includes(req));
+      if (missing.length) {
+        throw new Error("Format tidak sesuai Template Baku SIMETRI! Kolom wajib tidak ditemukan: " + missing.join(", "));
+      }
+
+      const normRows = [];
+      const seen = new Set();
+      const dupCodes = [];
+      rawRows.forEach((raw) => {
+        const obj = {};
+        Object.keys(raw).forEach((k) => { obj[String(k).trim().toLowerCase()] = raw[k]; });
+        const kode = String(obj.kode_inventaris || "").trim();
+        if (!kode) return;
+        if (seen.has(kode)) dupCodes.push(kode);
+        seen.add(kode);
+        normRows.push({
+          id_sistem: String(obj.id_sistem || "").trim(),
+          kode_inventaris: kode,
+          nomor_aset: String(obj.nomor_aset || "").trim(),
+          inventory_bmn: String(obj.inventory_bmn || "").trim(),
+          nama_aset: String(obj.nama_aset || "").trim(),
+          merek: String(obj.merek || "-").trim(),
+          deskripsi_1: String(obj.deskripsi_1 || ""),
+          deskripsi_2: String(obj.deskripsi_2 || ""),
+          kategori: String(obj.kategori || "Peralatan Kantor").trim(),
+          kode_ruangan: String(obj.kode_ruangan || "UMUM").trim(),
+          nama_ruangan: String(obj.nama_ruangan || obj.kode_ruangan || "TANPA RUANGAN").trim(),
+          lokasi: String(obj.lokasi || "2302A").trim(),
+          tahun_perolehan: String(obj.tahun_perolehan || "").trim(),
+          jumlah: Math.max(1, Number(obj.jumlah || 1) || 1),
+          kondisi: String(obj.kondisi || "Baik").trim(),
+          nilai_perolehan: Number(obj.nilai_perolehan || 0) || 0,
+          nilai_buku: Number(obj.nilai_buku || 0) || 0,
+          pengguna_aset: String(obj.pengguna_aset || "KOYK").trim(),
+          status_opname: String(obj.status_opname || "").trim()
+        });
+      });
+
+      const roomList = [];
+      if (wb.SheetNames.includes("DAFTAR_RUANGAN")) {
+        const rmRaw = window.XLSX.utils.sheet_to_json(wb.Sheets["DAFTAR_RUANGAN"], { defval: "" });
+        rmRaw.forEach((rr) => {
+          const o = {};
+          Object.keys(rr).forEach((k) => { o[String(k).trim().toLowerCase()] = rr[k]; });
+          const kd = String(o.kode || "").trim();
+          if (kd) roomList.push({ kode: kd, nama: String(o.nama || kd).trim(), lokasi: String(o.lokasi || "Gedung OJK DIY").trim(), lantai: String(o.lantai || "-").trim(), penanggung_jawab: String(o.penanggung_jawab || "-").trim() });
+        });
+      }
+
+      const [dbAssets, dbRooms] = await Promise.all([
+        fetchAllPagedRows("aset", "id,kode_inventaris,kode_ruangan,status_data", "kode_inventaris", ["status_data", "aktif"]),
+        fetchAllPagedRows("ruangan", "id,kode", "kode")
+      ]);
+      const byId = new Map(dbAssets.map((a) => [a.id, a]));
+      const byCode = new Map(dbAssets.map((a) => [a.kode_inventaris, a]));
+      const roomSet = new Set(dbRooms.map((r) => r.kode));
+      const matchedIds = new Set();
+      const newRoomCodes = new Set();
+      let baru = 0, ubah = 0, gantiKode = 0, pindahRuang = 0;
+      const preview = [];
+
+      normRows.forEach((r) => {
+        if (!roomSet.has(r.kode_ruangan)) newRoomCodes.add(r.kode_ruangan);
+        const cur = (r.id_sistem && byId.get(r.id_sistem)) || byCode.get(r.kode_inventaris);
+        let opLabel = "BARU", badge = "badge-ok";
+        if (cur) {
+          matchedIds.add(cur.id);
+          if (cur.kode_inventaris !== r.kode_inventaris) { gantiKode++; opLabel = "GANTI KODE"; badge = "badge-warn"; }
+          else if (cur.kode_ruangan !== r.kode_ruangan) { pindahRuang++; opLabel = "PINDAH RUANG"; badge = "badge-info"; }
+          else { ubah++; opLabel = "PERBARUI"; badge = ""; }
+        } else {
+          baru++;
+        }
+        if (preview.length < 15) {
+          preview.push({ opLabel, badge, kode: r.kode_inventaris, nama: r.nama_aset, ruang: r.kode_ruangan + " · " + r.nama_ruangan, kondisi: r.kondisi });
+        }
+      });
+
+      const arsip = dbAssets.filter((a) => !matchedIds.has(a.id)).length;
+      state.importDraft = {
+        fileName: file.name,
+        rows: normRows,
+        rooms: roomList,
+        preview,
+        dupSample: dupCodes.slice(0, 5),
+        stats: { baru, ubah, gantiKode, pindahRuang, arsip, ruanganBaru: newRoomCodes.size, duplikat: dupCodes.length }
+      };
+      render(false);
+      toast("File valid sesuai Template Baku", normRows.length + " baris siap ditinjau.", "ok");
+    } catch (err) {
+      state.importDraft = null;
+      render(false);
+      toast("Validasi Excel gagal", err.message, "danger");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function executeImportMasterAset() {
+    const draft = state.importDraft;
+    if (!draft || !draft.rows.length) return;
+    if (draft.stats.duplikat > 0) return toast("Perbaiki duplikat kode", "", "warn");
+    if (state.importMode === "smart_replace" && !state.importBackupReady) {
+      return toast("Backup wajib", "Klik Simpan Snapshot & Unduh Backup terlebih dahulu sebelum Smart Replace.", "warn");
+    }
+    setLoading(true, "Menjalankan sinkronisasi transaksional ke Supabase", "");
+    try {
+      let snapPath = state.importBackupPath || null;
+      if (!snapPath) {
+        const [assets, rooms] = await Promise.all([
+          fetchAllPagedRows("aset", "*", "kode_inventaris", ["status_data", "aktif"]),
+          fetchAllPagedRows("ruangan", "*", "kode")
+        ]);
+        const stamp = toLocalIso() + "_" + Date.now().toString().slice(-4);
+        snapPath = "arsip-impor/auto_" + stamp + ".json";
+        await state.sb.storage.from("media-aset").upload(snapPath, new Blob([JSON.stringify({ dibuat_pada: new Date().toISOString(), oleh: state.user.nama, rooms, assets })], { type: "application/json" }), { contentType: "application/json", upsert: true });
+      }
+      const { data, error } = await state.sb.rpc("impor_master_aset_simetri", {
+        p_mode: state.importMode,
+        p_nama_berkas: draft.fileName,
+        p_reset_opname: Boolean(state.importResetOpname),
+        p_snapshot_path: snapPath,
+        p_rooms: draft.rooms,
+        p_rows: draft.rows
+      });
+      if (error) throw error;
+      state.importDraft = null;
+      state.importBackupReady = false;
+      state.importBackupPath = "";
+      await Promise.allSettled([loadSummary(), loadRooms(), loadAuditLogs(), loadImportBatches()]);
+      render(false);
+      toast("Impor Master Aset Selesai", "+" + (data.baru || 0) + " baru · ~" + (data.ubah || 0) + " ubah · " + (data.ganti_kode || 0) + " ganti kode · -" + (data.arsip || 0) + " arsip", "ok");
+    } catch (err) {
+      toast("Impor dibatalkan (aman)", err.message, "danger");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function downloadSnapshotAsXlsx(snapPath, label) {
+    if (!snapPath || !window.XLSX) return;
+    setLoading(true, "Mengunduh snapshot Excel", "");
+    try {
+      const { data, error } = await state.sb.storage.from("media-aset").download(snapPath);
+      if (error) throw error;
+      const snap = JSON.parse(await data.text());
+      const wb = buildMasterWorkbookFromData(snap.assets || [], snap.rooms || [], []);
+      window.XLSX.writeFile(wb, "SNAPSHOT_" + String(label || "SIMETRI").replace(/[^A-Za-z0-9\-_]/g, "_") + ".xlsx");
+      toast("Snapshot diunduh", "", "ok");
+    } catch (err) {
+      toast("Gagal unduh snapshot", err.message, "danger");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function rollbackImportBatch(batchId, snapPath, label) {
+    if (!batchId || !snapPath) return;
+    if (!window.confirm("Pulihkan (Rollback) data aset & ruangan persis ke kondisi sebelum batch '" + label + "'?")) return;
+    setLoading(true, "Memulihkan snapshot database (Rollback)", "");
+    try {
+      const { data, error } = await state.sb.storage.from("media-aset").download(snapPath);
+      if (error) throw error;
+      const snap = JSON.parse(await data.text());
+      const { data: res, error: rpcErr } = await state.sb.rpc("rollback_impor_aset_simetri", {
+        p_batch_id: batchId,
+        p_rooms: snap.rooms || [],
+        p_rows: snap.assets || []
+      });
+      if (rpcErr) throw rpcErr;
+      await Promise.allSettled([loadSummary(), loadRooms(), loadAuditLogs(), loadImportBatches()]);
+      render(false);
+      toast("Rollback berhasil", (res && res.restored ? res.restored : 0) + " aset dipulihkan persis seperti semula.", "ok");
+    } catch (err) {
+      toast("Gagal rollback", err.message, "danger");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function cleanEmptyRoomsBatch() {
+    setLoading(true, "Menonaktifkan ruangan tanpa aset", "");
+    try {
+      const { data, error } = await state.sb.rpc("kelola_ruangan_massal_simetri", { p_aksi: "clean_empty" });
+      if (error) throw error;
+      await Promise.allSettled([loadSummary(), loadRooms()]);
+      render(false);
+      toast("Ruangan dirapikan", (data && data.affected ? data.affected : 0) + " ruangan kosong dinonaktifkan.", "ok");
+    } catch (err) {
+      toast("Gagal", err.message, "danger");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function openMergeRoomModal() {
+    const opts = (state.rooms || []).map((r) => '<option value="' + esc(r.kode) + '">' + esc(r.kode + " · " + r.nama + " (" + r.total_aset + " aset)") + '</option>').join("");
+    openModal(
+      "Gabung / Pindah Ruangan Massal",
+      "Seluruh aset di ruangan asal akan dipindahkan ke ruangan tujuan dan dicatat otomatis di histori lokasi.",
+      '<form id="mergeRoomForm">' +
+        '<div class="field"><label for="mrAsal">Dari Ruangan Asal</label><select id="mrAsal" class="control" required>' + opts + '</select></div>' +
+        '<div class="field"><label for="mrTujuan">Ke Ruangan Tujuan</label><select id="mrTujuan" class="control" required>' + opts + '</select></div>' +
+        '<div class="modal-foot"><button type="button" class="btn btn-soft" data-action="close-modal">Batal</button><button type="submit" class="btn btn-primary">Pindahkan &amp; Gabung</button></div>' +
+      '</form>'
+    );
+  }
+
+  async function handleMergeRoomSubmit(e) {
+    e.preventDefault();
+    const asal = $("mrAsal") ? $("mrAsal").value : "";
+    const tujuan = $("mrTujuan") ? $("mrTujuan").value : "";
+    if (!asal || !tujuan || asal === tujuan) return toast("Pilih ruangan berbeda", "", "warn");
+    setLoading(true, "Memindahkan seluruh aset antar ruangan", "");
+    try {
+      const { data, error } = await state.sb.rpc("kelola_ruangan_massal_simetri", { p_aksi: "merge_room", p_kode_asal: asal, p_kode_tujuan: tujuan });
+      if (error) throw error;
+      closeModal();
+      await Promise.allSettled([loadSummary(), loadRooms(), loadAuditLogs()]);
+      render(false);
+      toast("Ruangan digabung", (data && data.affected ? data.affected : 0) + " aset dipindah ke " + tujuan + ".", "ok");
+    } catch (err) {
+      toast("Gagal gabung ruangan", err.message, "danger");
     } finally {
       setLoading(false);
     }
