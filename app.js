@@ -4563,25 +4563,41 @@
     ).join("");
   }
 
-  function compressImage(file, maxDim = 1200, quality = 0.78) {
+  function compressImage(file, maxDim = 960, quality = 0.68) {
     return new Promise((resolve, reject) => {
+      if (file && file.size > 10 * 1024 * 1024) {
+        return reject(new Error("Ukuran foto maksimal 10 MB."));
+      }
       const reader = new FileReader();
       reader.onload = () => {
         const img = new Image();
         img.onload = () => {
-          let w = img.width, h = img.height;
-          if (Math.max(w, h) > maxDim) {
-            if (w > h) { h = Math.round((h * maxDim) / w); w = maxDim; }
-            else { w = Math.round((w * maxDim) / h); h = maxDim; }
-          }
-          const canvas = document.createElement("canvas");
-          canvas.width = w; canvas.height = h;
-          const ctx = canvas.getContext("2d");
-          ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h);
-          canvas.toBlob((blob) => {
-            if (!blob) return reject(new Error("Kompresi gagal."));
-            resolve({ blob, width: w, height: h, sizeKb: Math.round(blob.size / 1024), ext: "jpg", mime: "image/jpeg" });
-          }, "image/jpeg", quality);
+          const encodeAt = (dim, q) => new Promise((res, rej) => {
+            let w = img.width, h = img.height;
+            if (Math.max(w, h) > dim) {
+              if (w > h) { h = Math.round((h * dim) / w); w = dim; }
+              else { w = Math.round((w * dim) / h); h = dim; }
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = w; canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h);
+            canvas.toBlob((blob) => {
+              if (!blob) return rej(new Error("Kompresi gagal."));
+              res({ blob, width: w, height: h, sizeKb: Math.round(blob.size / 1024), ext: "jpg", mime: "image/jpeg" });
+            }, "image/jpeg", q);
+          });
+
+          (async () => {
+            try {
+              let out = await encodeAt(maxDim, quality);
+              if (out.blob.size > 85 * 1024) out = await encodeAt(Math.min(maxDim, 860), 0.52);
+              if (out.blob.size > 85 * 1024) out = await encodeAt(Math.min(maxDim, 720), 0.44);
+              resolve(out);
+            } catch (err) {
+              reject(err);
+            }
+          })();
         };
         img.onerror = () => reject(new Error("Gambar invalid."));
         img.src = reader.result;
@@ -5105,15 +5121,11 @@
     filteredIns.forEach((ins) => {
       if (Array.isArray(ins.foto_paths)) {
         ins.foto_paths.slice(0, 6).forEach((path) => {
-          if (allPhotoEntries.length < 12) allPhotoEntries.push({ path, unit: ins.nama_unit, waktu: localDateWib(ins.dibuat_pada), cat: ins.catatan || "" });
+          if (path) allPhotoEntries.push({ path, unit: ins.nama_unit, waktu: localDateWib(ins.dibuat_pada), cat: ins.catatan || "" });
         });
       }
     });
-    const signedMap = {};
-    if (allPhotoEntries.length) {
-      const { data: signed } = await state.sb.storage.from("media-aset").createSignedUrls(allPhotoEntries.map((e) => e.path), 3600);
-      if (Array.isArray(signed)) signed.forEach((s) => { if (s && s.path && s.signedUrl) signedMap[s.path] = s.signedUrl; });
-    }
+    const signedMap = await resolveSignedMap(allPhotoEntries.map((e) => e.path));
     const periodeLabel = state.meepFilterFrom || state.meepFilterTo
       ? (state.meepFilterFrom || "...") + " s.d. " + (state.meepFilterTo || "...")
       : (state.meepFilterPreset === "hari" ? "Hari Ini" : state.meepFilterPreset === "minggu" ? "7 Hari Terakhir" : state.meepFilterPreset === "bulan" ? "Bulan Berjalan" : "Semua Periode");
@@ -5122,65 +5134,89 @@
     const verifyUrl = window.location.origin + window.location.pathname.replace(/index\.html$/, "") + "verifikasi.html?doc=MEEP-" + Date.now();
     const qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=84x84&margin=2&data=" + encodeURIComponent(verifyUrl);
 
-    const html =
-      '<article class="dbr-paper" style="font-family:Plus Jakarta Sans,Manrope,Arial,sans-serif">' +
-        '<div style="display:flex;align-items:center;gap:14px;border-bottom:2px solid #7d1022;padding-bottom:10px;margin-bottom:12px">' +
-          '<img src="./logo-ojk.png" alt="Logo OJK" width="96" height="44" style="object-fit:contain">' +
-          '<div>' +
-            '<div style="font-size:11px;font-weight:700;color:#7d1022;letter-spacing:0.06em">OTORITAS JASA KEUANGAN</div>' +
-            '<h2 style="text-align:left;margin:2px 0;font-size:15px">KANTOR OJK DAERAH ISTIMEWA YOGYAKARTA</h2>' +
-            '<div style="font-size:11px;color:#52525b">' + esc(titleText) + '</div>' +
-          '</div>' +
+    const kopBlock = (sub) =>
+      '<div style="display:flex;align-items:center;gap:14px;border-bottom:2px solid #7d1022;padding-bottom:10px;margin-bottom:12px">' +
+        '<img src="./logo-ojk.png" alt="Logo OJK" width="96" height="44" style="object-fit:contain">' +
+        '<div>' +
+          '<div style="font-size:11px;font-weight:700;color:#7d1022;letter-spacing:0.06em">OTORITAS JASA KEUANGAN</div>' +
+          '<h2 style="text-align:left;margin:2px 0;font-size:15px">KANTOR OJK DAERAH ISTIMEWA YOGYAKARTA</h2>' +
+          '<div style="font-size:11px;color:#52525b">' + esc(sub) + '</div>' +
         '</div>' +
-        '<div class="dbr-meta"><div>' +
-          '<div><strong>Periode Laporan:</strong> ' + esc(periodeLabel) + '</div>' +
-          '<div><strong>Total Inspeksi:</strong> ' + filteredIns.length + ' titik · <strong>Bukti Foto:</strong> ' + allPhotoEntries.length + ' lampiran</div>' +
-          '<div><strong>Dicetak oleh:</strong> ' + esc(state.user.nama) + ' (' + esc(localDateWib(new Date())) + ')</div>' +
-        '</div></div>' +
-        '<table class="dbr-table">' +
-          '<thead><tr><th>No</th><th>Waktu</th><th>Unit / Titik</th><th>Lantai &amp; Shift</th><th>Parameter Ukur &amp; Ceklis</th><th>Status</th><th>Teknisi</th><th>Keterangan</th></tr></thead>' +
-          '<tbody>' +
-            (filteredIns.length
-              ? filteredIns.map((r, idx) =>
-                  '<tr style="page-break-inside:avoid"><td>' + (idx + 1) + '</td><td>' + esc(localDateWib(r.dibuat_pada)) + '</td><td><strong>' + esc(r.nama_unit) + '</strong><br><span style="font-size:9px;color:#52525b">' + esc(r.kategori_kode) + '</span></td><td>' + esc(r.lantai + ' · ' + (r.shift || "Harian")) + '</td><td style="font-size:9.5px">' + esc(formatNilaiUkurShort(r.nilai_ukur, r.kategori_kode)) + '</td><td style="text-align:center"><strong>' + esc(r.status_hasil) + '</strong></td><td>' + esc(r.teknisi_nama) + '</td><td>' + esc(r.catatan || "-") + '</td></tr>'
-                ).join("")
-              : '<tr><td colspan="8" style="text-align:center">Tidak ada data inspeksi pada rentang filter.</td></tr>') +
-          '</tbody>' +
-        '</table>' +
-        '<div style="margin-top:8px;font-size:9.5px;color:#52525b"><strong>Keterangan Kode:</strong> B = Baik · N = Normal · R = Rusak · P = Perbaikan</div>' +
-        (allPhotoEntries.length
-          ? '<div style="margin-top:14px;page-break-inside:avoid"><strong style="font-size:11px">LAMPIRAN FOTO BUKTI DUKUNG &amp; PERAWATAN MEEP</strong>' +
-            '<table class="dbr-table" style="margin-top:6px"><tbody>' +
-              allPhotoEntries.reduce((rows, e, i) => {
-                if (i % 2 === 0) rows.push([e]); else rows[rows.length - 1].push(e);
-                return rows;
-              }, []).map((pair) =>
-                '<tr style="page-break-inside:avoid">' +
-                  pair.map((e) =>
-                    '<td style="width:50%;vertical-align:top;padding:8px">' +
-                      (signedMap[e.path] ? '<img src="' + esc(signedMap[e.path]) + '" alt="Foto MEEP" style="width:100%;max-height:160px;object-fit:cover;border-radius:4px;display:block;margin-bottom:4px">' : '') +
-                      '<div style="font-size:10px"><strong>' + esc(e.unit) + '</strong> · ' + esc(e.waktu) + (e.cat ? '<br>' + esc(e.cat) : '') + '</div>' +
-                    '</td>'
-                  ).join("") +
-                  (pair.length === 1 ? '<td style="width:50%"></td>' : '') +
-                '</tr>'
-              ).join("") +
-            '</tbody></table></div>'
-          : '') +
-        '<div class="dbr-footer" style="margin-top:18px;page-break-inside:avoid">' +
-          '<div class="dbr-sign-grid" style="grid-template-columns:repeat(4,1fr);gap:10px;font-size:10px">' +
-            '<div class="dbr-sign-box"><div>Pelaksana</div><div class="dbr-sign-space"></div><strong>' + esc(state.user.nama) + '</strong></div>' +
-            '<div class="dbr-sign-box"><div>Diperiksa</div><div class="dbr-sign-space"></div><strong>Penyelia MEEP</strong></div>' +
-            '<div class="dbr-sign-box"><div>Diketahui</div><div class="dbr-sign-space"></div><strong>Ka. Perawatan Gedung / BM</strong></div>' +
-            '<div class="dbr-sign-box"><div>Disetujui</div><div class="dbr-sign-space"></div><strong>OJK DIY</strong></div>' +
-          '</div>' +
-          '<div style="margin-top:14px;padding-top:8px;border-top:1px solid #e4e4e7;display:flex;justify-content:flex-end;align-items:center;gap:10px">' +
-            '<div style="text-align:right;font-size:9px;color:#52525b"><strong>Verifikasi Digital SIMETRI OJK DIY</strong><br>Pindai QR untuk validasi keaslian dokumen</div>' +
-            '<img src="' + esc(qrUrl) + '" alt="QR Verifikasi" width="64" height="64" style="display:block;border:1px solid #e4e4e7;padding:2px;background:#fff">' +
-          '</div>' +
+      '</div>';
+
+    const footerBlock =
+      '<div class="dbr-sign-block">' +
+        '<div class="dbr-sign-grid" style="grid-template-columns:repeat(4,1fr);gap:10px;font-size:10px">' +
+          '<div class="dbr-sign-box"><div>Pelaksana</div><div class="dbr-sign-space"></div><strong>' + esc(state.user.nama) + '</strong></div>' +
+          '<div class="dbr-sign-box"><div>Diperiksa</div><div class="dbr-sign-space"></div><strong>Penyelia MEEP</strong></div>' +
+          '<div class="dbr-sign-box"><div>Diketahui</div><div class="dbr-sign-space"></div><strong>Ka. Perawatan Gedung / BM</strong></div>' +
+          '<div class="dbr-sign-box"><div>Disetujui</div><div class="dbr-sign-space"></div><strong>OJK DIY</strong></div>' +
         '</div>' +
-      '</article>';
-    return { html, filteredIns };
+        '<div style="margin-top:12px;padding-top:8px;border-top:1px solid #e4e4e7;display:flex;justify-content:flex-end;align-items:center;gap:10px">' +
+          '<div style="text-align:right;font-size:9px;color:#52525b"><strong>Verifikasi Digital SIMETRI OJK DIY</strong><br>Pindai QR untuk validasi keaslian dokumen</div>' +
+          '<img src="' + esc(qrUrl) + '" alt="QR Verifikasi" width="60" height="60" style="display:block;border:1px solid #e4e4e7;padding:2px;background:#fff">' +
+        '</div>' +
+      '</div>';
+
+    const rowsPerPage = 16;
+    const insChunks = [];
+    if (!filteredIns.length) insChunks.push([]);
+    else for (let i = 0; i < filteredIns.length; i += rowsPerPage) insChunks.push(filteredIns.slice(i, i + rowsPerPage));
+
+    const validPhotos = allPhotoEntries.filter((e) => Boolean(signedMap[e.path]));
+    const photoChunks = [];
+    for (let i = 0; i < validPhotos.length; i += 16) photoChunks.push(validPhotos.slice(i, i + 16));
+
+    const pagesHtml = insChunks.map((chunk, cIdx) => {
+      const isLastTable = cIdx === insChunks.length - 1;
+      const startNo = cIdx * rowsPerPage;
+      return (
+        '<article class="dbr-paper print-sheet-break" style="font-family:Plus Jakarta Sans,Manrope,Arial,sans-serif">' +
+          kopBlock(titleText + (insChunks.length > 1 ? " · HAL. " + (cIdx + 1) + "/" + insChunks.length : "")) +
+          (cIdx === 0
+            ? '<div class="dbr-meta"><div>' +
+                '<div><strong>Periode Laporan:</strong> ' + esc(periodeLabel) + '</div>' +
+                '<div><strong>Total Inspeksi:</strong> ' + filteredIns.length + ' titik · <strong>Bukti Foto:</strong> ' + validPhotos.length + ' lampiran</div>' +
+                '<div><strong>Dicetak oleh:</strong> ' + esc(state.user.nama) + ' (' + esc(localDateWib(new Date())) + ')</div>' +
+              '</div></div>'
+            : '') +
+          '<table class="dbr-table">' +
+            '<thead><tr><th style="width:5%">No</th><th style="width:12%">Waktu</th><th style="width:16%">Unit / Titik</th><th style="width:12%">Lantai &amp; Shift</th><th>Parameter Ukur &amp; Ceklis</th><th style="width:7%">Status</th><th style="width:12%">Teknisi</th><th style="width:13%">Keterangan</th></tr></thead>' +
+            '<tbody>' +
+              (chunk.length
+                ? chunk.map((r, idx) =>
+                    '<tr><td style="text-align:center">' + (startNo + idx + 1) + '</td><td>' + esc(localDateWib(r.dibuat_pada)) + '</td><td><strong>' + esc(r.nama_unit) + '</strong><br><span style="font-size:8.5px;color:#52525b">' + esc(r.kategori_kode) + '</span></td><td>' + esc(r.lantai + ' · ' + (r.shift || "Harian")) + '</td><td style="font-size:9px">' + esc(formatNilaiUkurShort(r.nilai_ukur, r.kategori_kode)) + '</td><td style="text-align:center"><strong>' + esc(r.status_hasil) + '</strong></td><td>' + esc(r.teknisi_nama) + '</td><td>' + esc(r.catatan || "-") + '</td></tr>'
+                  ).join("")
+                : '<tr><td colspan="8" style="text-align:center">Tidak ada data inspeksi pada rentang filter.</td></tr>') +
+            '</tbody>' +
+          '</table>' +
+          (isLastTable
+            ? '<div style="margin-top:6px;font-size:9px;color:#52525b"><strong>Keterangan Kode:</strong> B = Baik · N = Normal · R = Rusak · P = Perbaikan · - = Strip</div>' +
+              (!photoChunks.length ? footerBlock : '')
+            : '') +
+        '</article>'
+      );
+    });
+
+    photoChunks.forEach((pChunk, pIdx) => {
+      const isLastPhotoPage = pIdx === photoChunks.length - 1;
+      pagesHtml.push(
+        '<article class="dbr-paper print-sheet-break" style="font-family:Plus Jakarta Sans,Manrope,Arial,sans-serif">' +
+          kopBlock("LAMPIRAN FOTO BUKTI DUKUNG MEEP (" + (pIdx + 1) + "/" + photoChunks.length + ")") +
+          '<div class="report-thumb-grid">' +
+            pChunk.map((e) =>
+              '<div class="report-thumb-card">' +
+                '<img src="' + esc(signedMap[e.path]) + '" alt="Foto MEEP">' +
+                '<div class="report-thumb-cap"><strong>' + esc(e.unit) + '</strong><br>' + esc(e.waktu) + (e.cat ? ' · ' + esc(e.cat) : '') + '</div>' +
+              '</div>'
+            ).join("") +
+          '</div>' +
+          (isLastPhotoPage ? footerBlock : '') +
+        '</article>'
+      );
+    });
+
+    return { html: pagesHtml.join(""), filteredIns };
   }
 
   async function openMeepOjkPreview() {
@@ -5812,25 +5848,36 @@
       for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i];
         const isWide = node.classList && node.classList.contains("wide-sheet");
+        if (isWide) node.style.width = "1120px";
         const canvas = await window.html2canvas(node, {
           scale: 1.35,
           useCORS: true,
           backgroundColor: "#ffffff",
           logging: false
         });
-        const imgData = canvas.toDataURL("image/jpeg", 0.72);
         const orient = isWide ? "l" : "p";
-        if (!pdf) {
-          pdf = new jsPDF({ orientation: orient, unit: "mm", format: "a4", compress: true });
-        } else {
-          pdf.addPage("a4", orient);
+        const pageW = (orient === "l" ? 297 : 210) - 16;
+        const pageH = (orient === "l" ? 210 : 297) - 16;
+        const pxPerMm = canvas.width / pageW;
+        const slicePxH = Math.floor(pageH * pxPerMm);
+        const totalSlices = Math.max(1, Math.ceil(canvas.height / slicePxH));
+
+        for (let sIdx = 0; sIdx < totalSlices; sIdx++) {
+          const sy = sIdx * slicePxH;
+          const sh = Math.min(slicePxH, canvas.height - sy);
+          const sliceCv = document.createElement("canvas");
+          sliceCv.width = canvas.width;
+          sliceCv.height = sh;
+          sliceCv.getContext("2d").drawImage(canvas, 0, sy, canvas.width, sh, 0, 0, canvas.width, sh);
+          const imgData = sliceCv.toDataURL("image/jpeg", 0.72);
+          if (!pdf) {
+            pdf = new jsPDF({ orientation: orient, unit: "mm", format: "a4", compress: true });
+          } else {
+            pdf.addPage("a4", orient);
+          }
+          const drawH = sh / pxPerMm;
+          pdf.addImage(imgData, "JPEG", 8, 8, pageW, drawH, undefined, "MEDIUM");
         }
-        const pageW = pdf.internal.pageSize.getWidth() - 16;
-        const pageH = pdf.internal.pageSize.getHeight() - 16;
-        const ratio = Math.min(pageW / canvas.width, pageH / canvas.height);
-        const drawW = canvas.width * ratio;
-        const drawH = canvas.height * ratio;
-        pdf.addImage(imgData, "JPEG", 8, 8, drawW, drawH, undefined, "MEDIUM");
       }
 
       const blob = pdf.output("blob");
@@ -5918,7 +5965,7 @@
         if (Array.isArray(ins.foto_paths)) {
           ins.foto_paths.slice(0, 6).forEach((raw) => {
             const p = typeof raw === "string" ? raw.trim().replace(/^\/+/, "") : String((raw && (raw.storage_path || raw.path)) || "").trim().replace(/^\/+/, "");
-            if (p && photoMeta.length < 24) {
+            if (p) {
               allPaths.push(p);
               photoMeta.push({ path: p, unit: ins.nama_unit, waktu: localDateWib(ins.dibuat_pada), ket: ins.catatan || "" });
             }
@@ -6103,88 +6150,120 @@
       const theadRows = buildSchemaTableHeader(schema, leadHtml, trailHtml);
       const totalCols = 4 + schema.length + 3;
       const wideClass = totalCols > 8 ? " wide-sheet" : "";
-      const bodyRows = rows.map((r, idx) => {
-        const nv = r.nilai_ukur && typeof r.nilai_ukur === "object" ? r.nilai_ukur : {};
-        const paramCells = schema.map((f) => {
-          if (f.type === "foto") {
-            const arr = Array.isArray(nv[f.key]) ? nv[f.key] : [];
-            const imgs = arr.slice(0, 3).map((raw) => {
-              const u = signedMap[String(raw || "").trim().replace(/^\/+/, "")];
-              return u ? '<img src="' + esc(u) + '" alt="Foto" class="report-mini-img">' : '';
-            }).join("");
-            return '<td style="text-align:center">' + (imgs ? '<div class="tbl-thumb-strip" style="justify-content:center">' + imgs + '</div>' : '-') + '</td>';
-          }
-          const val = nv[f.key] !== undefined && nv[f.key] !== null && nv[f.key] !== "" && !Array.isArray(nv[f.key])
-            ? String(nv[f.key])
-            : (isBnrp ? r.status_hasil : "-");
-          return '<td style="text-align:center">' + (isBnrp ? '<strong>' + esc(val) + '</strong>' : esc(val)) + '</td>';
-        }).join("");
-        return (
-          '<tr>' +
-            '<td style="text-align:center">' + (idx + 1) + '</td>' +
-            '<td>' + esc(localDateWib(r.dibuat_pada)) + '</td>' +
-            '<td><strong>' + esc(r.nama_unit) + '</strong><br><span style="font-size:8px;color:#52525b">' + esc(r.lantai + " · " + r.lokasi) + '</span></td>' +
-            '<td style="text-align:center">' + esc(r.shift || "Harian") + '</td>' +
-            paramCells +
-            '<td style="text-align:center"><strong>' + esc(r.status_hasil) + '</strong></td>' +
-            '<td>' + esc(r.teknisi_nama) + '</td>' +
-            '<td>' + esc(r.catatan || "-") + '</td>' +
-          '</tr>'
-        );
-      }).join("");
+      const maxRowsPerSheet = totalCols > 8 ? 14 : 18;
+      const rowChunks = [];
+      for (let ri = 0; ri < rows.length; ri += maxRowsPerSheet) rowChunks.push(rows.slice(ri, ri + maxRowsPerSheet));
 
-      sheetSections.push(
-        '<article class="dbr-paper print-sheet-break' + wideClass + '" style="font-family:Plus Jakarta Sans,Inter,Arial,sans-serif">' +
-          kopHtml((catObj ? catObj.nama.toUpperCase() : kode) + " · " + periodeLabel.toUpperCase()) +
-          '<table class="dbr-table"><thead>' + theadRows + '</thead><tbody>' + bodyRows + '</tbody></table>' +
-          (isBnrp ? '<div style="font-size:8.5px;color:#52525b;margin-top:4px"><strong>Keterangan Kode:</strong> B = Baik · N = Normal · R = Rusak · P = Perbaikan · - = Strip / Nihil</div>' : '') +
-          '<div class="dbr-sign-grid" style="grid-template-columns:repeat(4,1fr);gap:8px;font-size:9px;margin-top:14px">' +
-            '<div class="dbr-sign-box"><div>Pelaksana</div><div class="dbr-sign-space"></div><strong>' + esc(state.user.nama) + '</strong></div>' +
-            '<div class="dbr-sign-box"><div>Diperiksa</div><div class="dbr-sign-space"></div><strong>Penyelia MEEP</strong></div>' +
-            '<div class="dbr-sign-box"><div>Diketahui</div><div class="dbr-sign-space"></div><strong>Ka. Perawatan Gedung</strong></div>' +
-            '<div class="dbr-sign-box"><div>Disetujui</div><div class="dbr-sign-space"></div><strong>Kantor OJK DIY</strong></div>' +
-          '</div>' +
-          qrFooter("MEEP-" + String(sheetNo).padStart(2, "0") + "-" + kode) +
-        '</article>'
-      );
+      rowChunks.forEach((rChunk, cIdx) => {
+        const startNo = cIdx * maxRowsPerSheet;
+        const isLastChunk = cIdx === rowChunks.length - 1;
+        const bodyRows = rChunk.map((r, idx) => {
+          const nv = r.nilai_ukur && typeof r.nilai_ukur === "object" ? r.nilai_ukur : {};
+          const paramCells = schema.map((f) => {
+            if (f.type === "foto") {
+              const arr = Array.isArray(nv[f.key]) ? nv[f.key] : [];
+              const imgs = arr.slice(0, 3).map((raw) => {
+                const u = signedMap[String(raw || "").trim().replace(/^\/+/, "")];
+                return u ? '<img src="' + esc(u) + '" alt="Foto" class="report-mini-img">' : '';
+              }).join("");
+              return '<td style="text-align:center">' + (imgs ? '<div class="tbl-thumb-strip" style="justify-content:center">' + imgs + '</div>' : '-') + '</td>';
+            }
+            const val = nv[f.key] !== undefined && nv[f.key] !== null && nv[f.key] !== "" && !Array.isArray(nv[f.key])
+              ? String(nv[f.key])
+              : (isBnrp ? r.status_hasil : "-");
+            return '<td style="text-align:center">' + (isBnrp ? '<strong>' + esc(val) + '</strong>' : esc(val)) + '</td>';
+          }).join("");
+          return (
+            '<tr>' +
+              '<td style="text-align:center;white-space:nowrap">' + (startNo + idx + 1) + '</td>' +
+              '<td style="white-space:nowrap">' + esc(localDateWib(r.dibuat_pada)) + '</td>' +
+              '<td><strong>' + esc(r.nama_unit) + '</strong><br><span style="font-size:8px;color:#52525b">' + esc(r.lantai + " · " + r.lokasi) + '</span></td>' +
+              '<td style="text-align:center;white-space:nowrap">' + esc(r.shift || "Harian") + '</td>' +
+              paramCells +
+              '<td style="text-align:center;white-space:nowrap"><strong>' + esc(r.status_hasil) + '</strong></td>' +
+              '<td>' + esc(r.teknisi_nama) + '</td>' +
+              '<td>' + esc(r.catatan || "-") + '</td>' +
+            '</tr>'
+          );
+        }).join("");
+
+        sheetSections.push(
+          '<article class="dbr-paper print-sheet-break' + wideClass + '" style="font-family:Plus Jakarta Sans,Inter,Arial,sans-serif">' +
+            kopHtml((catObj ? catObj.nama.toUpperCase() : kode) + " · " + periodeLabel.toUpperCase() + (rowChunks.length > 1 ? " · HAL. " + (cIdx + 1) + "/" + rowChunks.length : "")) +
+            '<table class="dbr-table"><thead>' + theadRows + '</thead><tbody>' + bodyRows + '</tbody></table>' +
+            (isBnrp ? '<div style="font-size:8.5px;color:#52525b;margin-top:4px"><strong>Keterangan Kode:</strong> B = Baik · N = Normal · R = Rusak · P = Perbaikan · - = Strip / Nihil</div>' : '') +
+            (isLastChunk
+              ? '<div class="dbr-sign-block">' +
+                  '<div class="dbr-sign-grid" style="grid-template-columns:repeat(4,1fr);gap:8px;font-size:9px">' +
+                    '<div class="dbr-sign-box"><div>Pelaksana</div><div class="dbr-sign-space"></div><strong>' + esc(state.user.nama) + '</strong></div>' +
+                    '<div class="dbr-sign-box"><div>Diperiksa</div><div class="dbr-sign-space"></div><strong>Penyelia MEEP</strong></div>' +
+                    '<div class="dbr-sign-box"><div>Diketahui</div><div class="dbr-sign-space"></div><strong>Ka. Perawatan Gedung</strong></div>' +
+                    '<div class="dbr-sign-box"><div>Disetujui</div><div class="dbr-sign-space"></div><strong>Kantor OJK DIY</strong></div>' +
+                  '</div>' +
+                  qrFooter("MEEP-" + String(sheetNo).padStart(2, "0") + "-" + kode) +
+                '</div>'
+              : '') +
+          '</article>'
+        );
+      });
       sheetNo++;
     });
 
-    if (includeLap || (includeFoto && photoMeta.length)) {
+    const validPhotos = photoMeta.filter((p) => Boolean(signedMap[p.path]));
+    if (includeLap) {
       const totalBiaya = filteredLap.reduce((acc, l) => acc + (Array.isArray(l.laporan_kerja_biaya) ? l.laporan_kerja_biaya.reduce((s, b) => s + Number(b.jumlah_rp || 0), 0) : 0), 0);
-      const validPhotos = photoMeta.filter((p) => Boolean(signedMap[p.path]));
       sheetSections.push(
         '<article class="dbr-paper print-sheet-break" style="font-family:Plus Jakarta Sans,Inter,Arial,sans-serif">' +
-          kopHtml(includeLap ? "REKAPITULASI LAPORAN KERJA TEKNISI DAN RINCIAN BIAYA" : "LAMPIRAN DOKUMENTASI KEGIATAN MEEP") +
-          (includeLap
-            ? '<table class="dbr-table"><thead><tr><th>No</th><th>Tanggal</th><th>Petugas</th><th>Lokasi &amp; Jenis</th><th>Uraian Pekerjaan</th><th>Foto</th><th>Biaya (Rp)</th><th>Status</th></tr></thead><tbody>' +
-                (filteredLap.length
-                  ? filteredLap.map((l, idx) => {
-                      const bSum = Array.isArray(l.laporan_kerja_biaya) ? l.laporan_kerja_biaya.reduce((s, b) => s + Number(b.jumlah_rp || 0), 0) : 0;
-                      const pKey = Array.isArray(l.laporan_kerja_foto) && l.laporan_kerja_foto[0] ? String(l.laporan_kerja_foto[0].storage_path || "").trim().replace(/^\/+/, "") : "";
-                      const firstPhoto = pKey ? signedMap[pKey] : "";
-                      return '<tr><td style="text-align:center">' + (idx + 1) + '</td><td>' + esc(l.tanggal) + '<br><span style="font-size:8px">' + esc(l.jam_mulai) + '</span></td><td>' + esc(l.petugas_nama) + '</td><td>' + esc(l.lokasi + " · " + l.jenis_pekerjaan) + '</td><td>' + esc(l.uraian_kegiatan) + '</td><td>' + (firstPhoto ? '<img src="' + esc(firstPhoto) + '" alt="Dokumentasi" class="report-mini-img">' : '-') + '</td><td style="text-align:right">' + (bSum > 0 ? 'Rp ' + bSum.toLocaleString("id-ID") : '-') + '</td><td style="text-align:center">' + esc(l.status) + '</td></tr>';
-                    }).join("")
-                  : '<tr><td colspan="8" style="text-align:center">Tidak ada laporan kerja pada periode ini.</td></tr>') +
-              '</tbody><tfoot><tr><th colspan="6" style="text-align:right">TOTAL BIAYA PERBAIKAN</th><th style="text-align:right">Rp ' + totalBiaya.toLocaleString("id-ID") + '</th><th></th></tr></tfoot></table>'
-            : '') +
-          (includeFoto && validPhotos.length
-            ? '<div style="margin-top:10px;page-break-inside:avoid"><strong style="font-size:10px;color:#7d1022">LAMPIRAN DOKUMENTASI KEGIATAN</strong><div class="report-thumb-grid">' +
-                validPhotos.map((p) =>
-                  '<div class="report-thumb-card">' +
-                    '<img src="' + esc(signedMap[p.path]) + '" alt="Dokumentasi">' +
-                    '<div class="report-thumb-cap"><strong>' + esc(p.unit) + '</strong><br>' + esc(p.waktu) + (p.ket ? ' · ' + esc(p.ket) : '') + '</div>' +
-                  '</div>'
-                ).join("") +
-              '</div></div>'
-            : '') +
-          '<div class="dbr-sign-grid" style="margin-top:14px">' +
-            '<div class="dbr-sign-box"><div>Mengetahui, Penyelia MEEP</div><div class="dbr-sign-space"></div><strong>Penyelia MEEP</strong></div>' +
-            '<div class="dbr-sign-box"><div>Disetujui, OJK DIY</div><div class="dbr-sign-space"></div><strong>Kantor OJK DIY</strong></div>' +
+          kopHtml("REKAPITULASI LAPORAN KERJA TEKNISI DAN RINCIAN BIAYA") +
+          '<table class="dbr-table"><thead><tr><th>No</th><th>Tanggal</th><th>Petugas</th><th>Lokasi &amp; Jenis</th><th>Uraian Pekerjaan</th><th>Foto</th><th>Biaya (Rp)</th><th>Status</th></tr></thead><tbody>' +
+            (filteredLap.length
+              ? filteredLap.map((l, idx) => {
+                  const bSum = Array.isArray(l.laporan_kerja_biaya) ? l.laporan_kerja_biaya.reduce((s, b) => s + Number(b.jumlah_rp || 0), 0) : 0;
+                  const pKey = Array.isArray(l.laporan_kerja_foto) && l.laporan_kerja_foto[0] ? String(l.laporan_kerja_foto[0].storage_path || "").trim().replace(/^\/+/, "") : "";
+                  const firstPhoto = pKey ? signedMap[pKey] : "";
+                  return '<tr><td style="text-align:center">' + (idx + 1) + '</td><td>' + esc(l.tanggal) + '<br><span style="font-size:8px">' + esc(l.jam_mulai) + '</span></td><td>' + esc(l.petugas_nama) + '</td><td>' + esc(l.lokasi + " · " + l.jenis_pekerjaan) + '</td><td>' + esc(l.uraian_kegiatan) + '</td><td>' + (firstPhoto ? '<img src="' + esc(firstPhoto) + '" alt="Dokumentasi" class="report-mini-img">' : '-') + '</td><td style="text-align:right">' + (bSum > 0 ? 'Rp ' + bSum.toLocaleString("id-ID") : '-') + '</td><td style="text-align:center">' + esc(l.status) + '</td></tr>';
+                }).join("")
+              : '<tr><td colspan="8" style="text-align:center">Tidak ada laporan kerja pada periode ini.</td></tr>') +
+          '</tbody><tfoot><tr><th colspan="6" style="text-align:right">TOTAL BIAYA PERBAIKAN</th><th style="text-align:right">Rp ' + totalBiaya.toLocaleString("id-ID") + '</th><th></th></tr></tfoot></table>' +
+          '<div class="dbr-sign-block">' +
+            '<div class="dbr-sign-grid">' +
+              '<div class="dbr-sign-box"><div>Mengetahui, Penyelia MEEP</div><div class="dbr-sign-space"></div><strong>Penyelia MEEP</strong></div>' +
+              '<div class="dbr-sign-box"><div>Disetujui, OJK DIY</div><div class="dbr-sign-space"></div><strong>Kantor OJK DIY</strong></div>' +
+            '</div>' +
+            qrFooter("MEEP-LAP-" + toLocalIso()) +
           '</div>' +
-          qrFooter("MEEP-REKAP-" + toLocalIso()) +
         '</article>'
       );
+    }
+
+    if (includeFoto && validPhotos.length) {
+      const photoChunks = [];
+      for (let pi = 0; pi < validPhotos.length; pi += 16) photoChunks.push(validPhotos.slice(pi, pi + 16));
+      photoChunks.forEach((pChunk, pIdx) => {
+        const isLastPhoto = pIdx === photoChunks.length - 1;
+        sheetSections.push(
+          '<article class="dbr-paper print-sheet-break" style="font-family:Plus Jakarta Sans,Inter,Arial,sans-serif">' +
+            kopHtml("LAMPIRAN DOKUMENTASI KEGIATAN MEEP (" + (pIdx + 1) + "/" + photoChunks.length + " · " + validPhotos.length + " FOTO)") +
+            '<div class="report-thumb-grid">' +
+              pChunk.map((p) =>
+                '<div class="report-thumb-card">' +
+                  '<img src="' + esc(signedMap[p.path]) + '" alt="Dokumentasi">' +
+                  '<div class="report-thumb-cap"><strong>' + esc(p.unit) + '</strong><br>' + esc(p.waktu) + (p.ket ? ' · ' + esc(p.ket) : '') + '</div>' +
+                '</div>'
+              ).join("") +
+            '</div>' +
+            (isLastPhoto
+              ? '<div class="dbr-sign-block">' +
+                  '<div class="dbr-sign-grid">' +
+                    '<div class="dbr-sign-box"><div>Mengetahui, Penyelia MEEP</div><div class="dbr-sign-space"></div><strong>Penyelia MEEP</strong></div>' +
+                    '<div class="dbr-sign-box"><div>Disetujui, OJK DIY</div><div class="dbr-sign-space"></div><strong>Kantor OJK DIY</strong></div>' +
+                  '</div>' +
+                  qrFooter("MEEP-REKAP-" + toLocalIso()) +
+                '</div>'
+              : '') +
+          '</article>'
+        );
+      });
     }
 
     const fullHtml = sheetSections.join("");
