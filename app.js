@@ -5862,18 +5862,16 @@
 
       for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i];
-        const isWide = node.classList && node.classList.contains("wide-sheet");
-        stage.style.width = isWide ? "1140px" : "820px";
-        if (isWide) node.style.width = "1120px";
+        stage.style.width = "820px";
         const canvas = await window.html2canvas(node, {
           scale: 1.35,
           useCORS: true,
           backgroundColor: "#ffffff",
           logging: false
         });
-        const orient = isWide ? "l" : "p";
-        const pageW = (orient === "l" ? 297 : 210) - 16;
-        const pageH = (orient === "l" ? 210 : 297) - 16;
+        const orient = "p";
+        const pageW = 210 - 16;
+        const pageH = 297 - 16;
         const pxPerMm = canvas.width / pageW;
         const slicePxH = Math.floor(pageH * pxPerMm);
         const totalSlices = Math.max(1, Math.ceil(canvas.height / slicePxH));
@@ -6097,10 +6095,10 @@
       const catObj = (state.meepCategories || []).find((c) => c.kode === kode);
       const schema = catObj && Array.isArray(catObj.parameter_schema) ? catObj.parameter_schema : [];
       const isBnrp = catObj && catObj.sub_modul === "fasilitas";
-      const isMatrix = kode === "PLN" || schema.length >= 12;
+      const isMatrix = kode === "PLN" || schema.length >= 9;
 
       if (isMatrix && schema.length) {
-        const chunkSize = 8;
+        const chunkSize = 6;
         const totalChunks = Math.ceil(rows.length / chunkSize);
         for (let ci = 0; ci < totalChunks; ci++) {
           const chunk = rows.slice(ci * chunkSize, (ci + 1) * chunkSize);
@@ -6108,7 +6106,7 @@
             const d = new Date(r.dibuat_pada);
             const tglStr = isNaN(d.getTime()) ? "-" : d.toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit", year: "2-digit" });
             const jamStr = isNaN(d.getTime()) ? "" : d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
-            return '<th style="text-align:center">' + esc(tglStr) + '<br><span style="font-size:6.8px;font-weight:500">' + esc(r.shift && r.shift !== "Harian" ? ("Shift " + r.shift) : jamStr) + '</span></th>';
+            return '<th style="text-align:center">' + esc(tglStr) + '<br><span style="font-size:6.5px;font-weight:500">' + esc(r.shift && r.shift !== "Harian" ? ("Shift " + r.shift) : jamStr) + '</span><br><span style="font-size:6.2px;font-weight:400;opacity:0.9">' + esc(String(r.nama_unit || "").slice(0, 22)) + '</span></th>';
           }).join("");
 
           const itemRows = schema.map((f, idx) => {
@@ -6154,13 +6152,15 @@
                 '<tbody>' + itemRows + metaFooterRows + '</tbody>' +
               '</table>' +
               (ci === totalChunks - 1
-                ? '<div class="dbr-sign-grid" style="grid-template-columns:repeat(4,1fr);gap:8px;font-size:8.5px;margin-top:10px">' +
-                    '<div class="dbr-sign-box"><div>Pelaksana</div><div class="dbr-sign-space" style="height:34px"></div><strong>' + esc(state.user.nama) + '</strong></div>' +
-                    '<div class="dbr-sign-box"><div>Diperiksa</div><div class="dbr-sign-space" style="height:34px"></div><strong>Penyelia MEEP</strong></div>' +
-                    '<div class="dbr-sign-box"><div>Diketahui</div><div class="dbr-sign-space" style="height:34px"></div><strong>Ka. Perawatan Gedung</strong></div>' +
-                    '<div class="dbr-sign-box"><div>Disetujui</div><div class="dbr-sign-space" style="height:34px"></div><strong>Kantor OJK DIY</strong></div>' +
-                  '</div>' +
-                  qrFooter("MEEP-" + String(sheetNo).padStart(2, "0") + "-" + kode)
+                ? '<div class="dbr-sign-block">' +
+                    '<div class="dbr-sign-grid" style="grid-template-columns:repeat(4,1fr);gap:8px;font-size:8.5px">' +
+                      '<div class="dbr-sign-box"><div>Pelaksana</div><div class="dbr-sign-space" style="height:34px"></div><strong>' + esc(state.user.nama) + '</strong></div>' +
+                      '<div class="dbr-sign-box"><div>Diperiksa</div><div class="dbr-sign-space" style="height:34px"></div><strong>Penyelia MEEP</strong></div>' +
+                      '<div class="dbr-sign-box"><div>Diketahui</div><div class="dbr-sign-space" style="height:34px"></div><strong>Ka. Perawatan Gedung</strong></div>' +
+                      '<div class="dbr-sign-box"><div>Disetujui</div><div class="dbr-sign-space" style="height:34px"></div><strong>Kantor OJK DIY</strong></div>' +
+                    '</div>' +
+                    qrFooter("MEEP-" + String(sheetNo).padStart(2, "0") + "-" + kode) +
+                  '</div>'
                 : '') +
             '</article>'
           );
@@ -6176,6 +6176,18 @@
       const theadRows = buildSchemaTableHeader(schema, leadHtml, trailHtml);
       const totalCols = 4 + schema.length + 3;
       const wideClass = totalCols > 8 ? " wide-sheet" : "";
+      const paramPct = schema.length ? (42.5 / schema.length) : 0;
+      const colGroupHtml =
+        '<colgroup>' +
+          '<col style="width:3.5%">' +
+          '<col style="width:10.5%">' +
+          '<col style="width:14.5%">' +
+          '<col style="width:5.5%">' +
+          schema.map(() => '<col style="width:' + paramPct.toFixed(2) + '%">').join("") +
+          '<col style="width:4.5%">' +
+          '<col style="width:9%">' +
+          '<col style="width:10%">' +
+        '</colgroup>';
       const maxRowsPerSheet = totalCols > 8 ? 14 : 18;
       const rowChunks = [];
       for (let ri = 0; ri < rows.length; ri += maxRowsPerSheet) rowChunks.push(rows.slice(ri, ri + maxRowsPerSheet));
@@ -6201,12 +6213,12 @@
           }).join("");
           return (
             '<tr>' +
-              '<td style="text-align:center;white-space:nowrap">' + (startNo + idx + 1) + '</td>' +
-              '<td style="white-space:nowrap">' + esc(localDateWib(r.dibuat_pada)) + '</td>' +
-              '<td><strong>' + esc(r.nama_unit) + '</strong><br><span style="font-size:8px;color:#52525b">' + esc(r.lantai + " · " + r.lokasi) + '</span></td>' +
-              '<td style="text-align:center;white-space:nowrap">' + esc(r.shift || "Harian") + '</td>' +
+              '<td style="text-align:center">' + (startNo + idx + 1) + '</td>' +
+              '<td>' + esc(localDateWib(r.dibuat_pada)) + '</td>' +
+              '<td><strong>' + esc(r.nama_unit) + '</strong><br><span style="font-size:7px;color:#52525b">' + esc(r.lantai + " · " + r.lokasi) + '</span></td>' +
+              '<td style="text-align:center">' + esc(r.shift || "Harian") + '</td>' +
               paramCells +
-              '<td style="text-align:center;white-space:nowrap"><strong>' + esc(r.status_hasil) + '</strong></td>' +
+              '<td style="text-align:center"><strong>' + esc(r.status_hasil) + '</strong></td>' +
               '<td>' + esc(r.teknisi_nama) + '</td>' +
               '<td>' + esc(r.catatan || "-") + '</td>' +
             '</tr>'
@@ -6216,7 +6228,7 @@
         sheetSections.push(
           '<article class="dbr-paper print-sheet-break' + wideClass + '" style="font-family:Plus Jakarta Sans,Inter,Arial,sans-serif">' +
             kopHtml((catObj ? catObj.nama.toUpperCase() : kode) + " · " + periodeLabel.toUpperCase() + (rowChunks.length > 1 ? " · HAL. " + (cIdx + 1) + "/" + rowChunks.length : "")) +
-            '<table class="dbr-table"><thead>' + theadRows + '</thead><tbody>' + bodyRows + '</tbody></table>' +
+            '<table class="dbr-table">' + colGroupHtml + '<thead>' + theadRows + '</thead><tbody>' + bodyRows + '</tbody></table>' +
             (isBnrp ? '<div style="font-size:8.5px;color:#52525b;margin-top:4px"><strong>Keterangan Kode:</strong> B = Baik · N = Normal · R = Rusak · P = Perbaikan · - = Strip / Nihil</div>' : '') +
             (isLastChunk
               ? '<div class="dbr-sign-block">' +
@@ -6946,11 +6958,12 @@
       openModal(
         "Pratinjau Laporan MEEP (" + countSheets + " Bagian)",
         "Periksa tampilan sebelum mencetak PDF, menyimpan ke Supabase, atau mengunduh Word.",
-        '<div style="max-height:64vh;overflow:auto;background:#e4e4e7;padding:10px;border-radius:8px;display:grid;gap:12px">' + html + '</div>',
+        '<div style="max-height:68vh;overflow:auto;background:#e4e4e7;padding:10px;border-radius:8px;display:grid;justify-items:center;gap:12px">' + html + '</div>',
         '<button type="button" class="btn btn-soft" data-action="close-modal">Tutup</button>' +
         '<button type="button" class="btn btn-outline" data-action="export-meep-bundle-word">Unduh Word</button>' +
         '<button type="button" class="btn btn-outline" data-action="save-arsip-meep">Simpan PDF Supabase</button>' +
-        '<button type="button" class="btn btn-primary" data-action="print-meep-bundle">Cetak PDF A4</button>'
+        '<button type="button" class="btn btn-primary" data-action="print-meep-bundle">Cetak PDF A4</button>',
+        true
       );
     } finally {
       setLoading(false);
