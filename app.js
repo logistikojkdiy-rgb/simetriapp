@@ -5121,7 +5121,18 @@
     filteredIns.forEach((ins) => {
       if (Array.isArray(ins.foto_paths)) {
         ins.foto_paths.slice(0, 6).forEach((path) => {
-          if (path) allPhotoEntries.push({ path, unit: ins.nama_unit, waktu: localDateWib(ins.dibuat_pada), cat: ins.catatan || "" });
+          if (path) {
+            allPhotoEntries.push({
+              path,
+              unit: ins.nama_unit,
+              kat: cleanLabel(ins.kategori_kode),
+              lokasi: (ins.lantai || "-") + " · " + (ins.lokasi || "-"),
+              waktu: localDateWib(ins.dibuat_pada),
+              teknisi: ins.teknisi_nama || "-",
+              status: ins.status_hasil || "-",
+              cat: ins.catatan || ""
+            });
+          }
         });
       }
     });
@@ -5165,7 +5176,7 @@
 
     const validPhotos = allPhotoEntries.filter((e) => Boolean(signedMap[e.path]));
     const photoChunks = [];
-    for (let i = 0; i < validPhotos.length; i += 16) photoChunks.push(validPhotos.slice(i, i + 16));
+    for (let i = 0; i < validPhotos.length; i += 32) photoChunks.push(validPhotos.slice(i, i + 32));
 
     const pagesHtml = insChunks.map((chunk, cIdx) => {
       const isLastTable = cIdx === insChunks.length - 1;
@@ -5207,7 +5218,11 @@
             pChunk.map((e) =>
               '<div class="report-thumb-card">' +
                 '<img src="' + esc(signedMap[e.path]) + '" alt="Foto MEEP">' +
-                '<div class="report-thumb-cap"><strong>' + esc(e.unit) + '</strong><br>' + esc(e.waktu) + (e.cat ? ' · ' + esc(e.cat) : '') + '</div>' +
+                '<div class="report-thumb-cap">' +
+                  '<strong>' + esc(e.unit) + '</strong> [' + esc(e.status) + ']<br>' +
+                  esc(e.kat + ' · ' + e.lokasi) + '<br>' +
+                  esc(e.waktu + ' · ' + e.teknisi) + (e.cat ? '<br><em>' + esc(e.cat) + '</em>' : '') +
+                '</div>' +
               '</div>'
             ).join("") +
           '</div>' +
@@ -5848,6 +5863,7 @@
       for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i];
         const isWide = node.classList && node.classList.contains("wide-sheet");
+        stage.style.width = isWide ? "1140px" : "820px";
         if (isWide) node.style.width = "1120px";
         const canvas = await window.html2canvas(node, {
           scale: 1.35,
@@ -5967,7 +5983,17 @@
             const p = typeof raw === "string" ? raw.trim().replace(/^\/+/, "") : String((raw && (raw.storage_path || raw.path)) || "").trim().replace(/^\/+/, "");
             if (p) {
               allPaths.push(p);
-              photoMeta.push({ path: p, unit: ins.nama_unit, waktu: localDateWib(ins.dibuat_pada), ket: ins.catatan || "" });
+              photoMeta.push({
+                path: p,
+                unit: ins.nama_unit,
+                kat: cleanLabel(ins.kategori_kode),
+                lokasi: (ins.lantai || "-") + " · " + (ins.lokasi || "-"),
+                shift: ins.shift || "Harian",
+                waktu: localDateWib(ins.dibuat_pada),
+                teknisi: ins.teknisi_nama || "-",
+                status: ins.status_hasil || "-",
+                ket: ins.catatan || ""
+              });
             }
           });
         }
@@ -6238,7 +6264,7 @@
 
     if (includeFoto && validPhotos.length) {
       const photoChunks = [];
-      for (let pi = 0; pi < validPhotos.length; pi += 16) photoChunks.push(validPhotos.slice(pi, pi + 16));
+      for (let pi = 0; pi < validPhotos.length; pi += 32) photoChunks.push(validPhotos.slice(pi, pi + 32));
       photoChunks.forEach((pChunk, pIdx) => {
         const isLastPhoto = pIdx === photoChunks.length - 1;
         sheetSections.push(
@@ -6248,7 +6274,11 @@
               pChunk.map((p) =>
                 '<div class="report-thumb-card">' +
                   '<img src="' + esc(signedMap[p.path]) + '" alt="Dokumentasi">' +
-                  '<div class="report-thumb-cap"><strong>' + esc(p.unit) + '</strong><br>' + esc(p.waktu) + (p.ket ? ' · ' + esc(p.ket) : '') + '</div>' +
+                  '<div class="report-thumb-cap">' +
+                    '<strong>' + esc(p.unit) + '</strong> [' + esc(p.status) + ']<br>' +
+                    esc(p.kat + ' · ' + p.lokasi + ' · Shift ' + p.shift) + '<br>' +
+                    esc(p.waktu + ' · ' + p.teknisi) + (p.ket ? '<br><em>' + esc(p.ket) + '</em>' : '') +
+                  '</div>' +
                 '</div>'
               ).join("") +
             '</div>' +
