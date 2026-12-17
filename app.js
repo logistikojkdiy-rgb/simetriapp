@@ -5044,17 +5044,21 @@
     })();
   }
 
-  function buildQrLabelCardHtml(p) {
+  function buildQrLabelCardHtml(p, selectable, isPicked) {
     const qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=110x110&ecc=M&margin=2&color=2b050c&data=" + encodeURIComponent(p.kode_barcode || "");
     const techSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z"/></svg>';
+    const selCls = selectable ? (" selectable " + (isPicked ? "is-picked" : "is-unpicked")) : "";
+    const selAttr = selectable ? (' data-action="toggle-qr-pick" data-id="' + esc(p.id) + '"') : "";
     return (
-      '<div class="qr-label-card">' +
+      '<div class="qr-label-card' + selCls + '"' + selAttr + '>' +
         '<div class="qr-sticker-head">' +
           '<div class="qr-sticker-brand">' +
             '<img class="qr-sticker-logo" src="https://ik.imagekit.io/logojkdiy/SIMETRI%20(2).png" alt="Logo SIMETRI">' +
             '<div class="qr-sticker-brand-txt"><strong>SIMETRI</strong><span>Kantor OJK DIY</span></div>' +
           '</div>' +
-          '<span class="qr-sticker-role">' + techSvg + '<span>MEEP</span></span>' +
+          (selectable
+            ? '<input type="checkbox" class="qr-pick-check" aria-label="Pilih ' + esc(p.kode_barcode) + '"' + (isPicked ? " checked" : "") + ' data-action="toggle-qr-pick" data-id="' + esc(p.id) + '">'
+            : '<span class="qr-sticker-role">' + techSvg + '<span>MEEP</span></span>') +
         '</div>' +
         '<div class="qr-sticker-body">' +
           '<div class="qr-sticker-frame">' +
@@ -5074,20 +5078,87 @@
     );
   }
 
+  function getQrPickerFilteredPoints() {
+    const pts = state.meepPoints || [];
+    const q = String(state.qrPickQuery || "").trim().toLowerCase();
+    const fl = String(state.qrPickLantai || "");
+    const cat = String(state.qrPickCat || "");
+    return pts.filter((p) => {
+      if (fl && String(p.lantai || "-") !== fl) return false;
+      if (cat && p.kategori_kode !== cat) return false;
+      if (q && !(String(p.kode_barcode || "") + " " + String(p.nama_unit || "") + " " + String(p.lokasi || "") + " " + String(p.lantai || "")).toLowerCase().includes(q)) return false;
+      return true;
+    }).sort((a, b) => (floorRank(a.lantai) - floorRank(b.lantai)) || String(a.nama_unit || "").localeCompare(String(b.nama_unit || ""), "id"));
+  }
+
+  function refreshQrGeneratorGrid() {
+    const grid = $("qrPickerGrid");
+    if (!grid) return;
+    const pts = state.meepPoints || [];
+    const filtered = getQrPickerFilteredPoints();
+    const sel = state.qrPickIds || {};
+    grid.innerHTML = filtered.length
+      ? filtered.map((p) => buildQrLabelCardHtml(p, true, Boolean(sel[p.id]))).join("")
+      : '<div style="grid-column:1/-1;text-align:center;padding:24px;color:var(--ink-muted)">Tidak ada titik MEEP pada filter ini.</div>';
+    const pickedCount = pts.filter((p) => Boolean(sel[p.id])).length;
+    if ($("qrPickedCountBadge")) $("qrPickedCountBadge").textContent = pickedCount + " / " + pts.length + " dipilih";
+    if ($("qrPrintBtn")) $("qrPrintBtn").textContent = "Cetak Stiker Terpilih (" + pickedCount + ")";
+  }
+
   function openMeepQrGeneratorModal() {
     const pts = state.meepPoints || [];
-    const cards = pts.map(buildQrLabelCardHtml).join("");
+    if (!state.qrPickIds) {
+      state.qrPickIds = {};
+      pts.forEach((p) => { state.qrPickIds[p.id] = true; });
+    }
+    const floors = Array.from(new Set(pts.map((p) => String(p.lantai || "-").trim()).filter(Boolean)))
+      .sort((a, b) => floorRank(a) - floorRank(b) || a.localeCompare(b, "id"));
+    const cats = state.meepCategories || [];
+    const filtered = getQrPickerFilteredPoints();
+    const sel = state.qrPickIds || {};
+    const pickedCount = pts.filter((p) => Boolean(sel[p.id])).length;
+
     openModal(
-      "Generate & Cetak Stiker QR Titik MEEP",
-      pts.length + " label titik patroli beridentitas SIMETRI siap ditempel & dipindai petugas.",
-      '<div class="qr-label-grid">' + cards + '</div>',
-      '<button type="button" class="btn btn-soft" data-action="close-modal">Tutup</button><button type="button" class="btn btn-primary" data-action="print-qr-labels">Cetak Stiker QR</button>',
+      "Pilih & Cetak Stiker QR Titik MEEP",
+      "Centang stiker yang ingin dicetak agar hemat kertas.",
+      '<div class="qr-picker-toolbar">' +
+        '<input id="qrPickSearch" class="control" type="search" placeholder="Cari kode, unit, lokasi..." value="' + esc(state.qrPickQuery || "") + '">' +
+        '<select id="qrPickLantaiSel" class="control">' +
+          '<option value="">Semua Lantai</option>' +
+          floors.map((f) => '<option value="' + esc(f) + '"' + (state.qrPickLantai === f ? " selected" : "") + '>' + esc(f) + '</option>').join("") +
+        '</select>' +
+        '<select id="qrPickCatSel" class="control">' +
+          '<option value="">Semua Formulir</option>' +
+          cats.map((c) => '<option value="' + esc(c.kode) + '"' + (state.qrPickCat === c.kode ? " selected" : "") + '>' + esc(c.nama) + '</option>').join("") +
+        '</select>' +
+      '</div>' +
+      '<div class="qr-picker-actions">' +
+        '<div class="row-actions">' +
+          '<button type="button" class="btn btn-outline btn-sm" data-action="qr-pick-filtered">Pilih Hasil Filter</button>' +
+          '<button type="button" class="btn btn-outline btn-sm" data-action="qr-pick-all">Pilih Semua</button>' +
+          '<button type="button" class="btn btn-soft btn-sm" data-action="qr-pick-none">Kosongkan</button>' +
+        '</div>' +
+        '<span id="qrPickedCountBadge" class="badge badge-info">' + pickedCount + ' / ' + pts.length + ' dipilih</span>' +
+      '</div>' +
+      '<div id="qrPickerGrid" class="qr-label-grid">' +
+        (filtered.length
+          ? filtered.map((p) => buildQrLabelCardHtml(p, true, Boolean(sel[p.id]))).join("")
+          : '<div style="grid-column:1/-1;text-align:center;padding:24px;color:var(--ink-muted)">Tidak ada titik MEEP pada filter ini.</div>') +
+      '</div>',
+      '<button type="button" class="btn btn-soft" data-action="close-modal">Tutup</button>' +
+      '<button id="qrPrintBtn" type="button" class="btn btn-primary" data-action="print-qr-labels">Cetak Stiker Terpilih (' + pickedCount + ')</button>',
       true
     );
+    if ($("qrPickSearch")) $("qrPickSearch").addEventListener("input", (e) => { state.qrPickQuery = e.target.value; refreshQrGeneratorGrid(); });
+    if ($("qrPickLantaiSel")) $("qrPickLantaiSel").addEventListener("change", (e) => { state.qrPickLantai = e.target.value; refreshQrGeneratorGrid(); });
+    if ($("qrPickCatSel")) $("qrPickCatSel").addEventListener("change", (e) => { state.qrPickCat = e.target.value; refreshQrGeneratorGrid(); });
   }
 
   async function printQrLabels() {
-    const pts = state.meepPoints || [];
+    const sel = state.qrPickIds || {};
+    const pts = (state.meepPoints || []).filter((p) => Boolean(sel[p.id]))
+      .sort((a, b) => (floorRank(a.lantai) - floorRank(b.lantai)) || String(a.nama_unit || "").localeCompare(String(b.nama_unit || ""), "id"));
+    if (!pts.length) return toast("Belum ada stiker dipilih", "Centang minimal 1 stiker QR sebelum mencetak.", "warn");
     const html =
       '<article class="dbr-paper">' +
         '<div style="display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #7d1022;padding-bottom:8px;margin-bottom:10px">' +
@@ -5098,9 +5169,9 @@
               '<h2 style="text-align:left;margin:2px 0 0;font-size:14px">STIKER QR TITIK PATROLI &amp; CEKLIS MEEP</h2>' +
             '</div>' +
           '</div>' +
-          '<span style="font-size:10px;color:#52525b;font-weight:600">' + pts.length + ' Titik Siap Tempel</span>' +
+          '<span style="font-size:10px;color:#52525b;font-weight:600">' + pts.length + ' Stiker Terpilih</span>' +
         '</div>' +
-        '<div class="qr-label-grid">' + pts.map(buildQrLabelCardHtml).join("") + '</div>' +
+        '<div class="qr-label-grid">' + pts.map((p) => buildQrLabelCardHtml(p, false, false)).join("") + '</div>' +
       '</article>';
     await waitAndPrint(html);
   }
@@ -8238,6 +8309,29 @@
       if (action === "logbook-preset") { state.logbookFilterPreset = target.getAttribute("data-val") || "semua"; state.logbookFilterFrom = ""; state.logbookFilterTo = ""; return render(false); }
       if (action === "open-meep-qr-scan") return openMeepQrScannerModal();
       if (action === "open-meep-qr-gen") return openMeepQrGeneratorModal();
+      if (action === "toggle-qr-pick") {
+        const pid = target.getAttribute("data-id");
+        if (pid) {
+          state.qrPickIds = state.qrPickIds || {};
+          state.qrPickIds[pid] = !state.qrPickIds[pid];
+          refreshQrGeneratorGrid();
+        }
+        return;
+      }
+      if (action === "qr-pick-all") {
+        state.qrPickIds = {};
+        (state.meepPoints || []).forEach((p) => { state.qrPickIds[p.id] = true; });
+        return refreshQrGeneratorGrid();
+      }
+      if (action === "qr-pick-none") {
+        state.qrPickIds = {};
+        return refreshQrGeneratorGrid();
+      }
+      if (action === "qr-pick-filtered") {
+        state.qrPickIds = state.qrPickIds || {};
+        getQrPickerFilteredPoints().forEach((p) => { state.qrPickIds[p.id] = true; });
+        return refreshQrGeneratorGrid();
+      }
       if (action === "print-qr-labels") return printQrLabels();
       if (action === "verify-meep") return verifyMeepInspection(target.getAttribute("data-id"), target.getAttribute("data-status"));
       if (action === "print-meep-report") return printMeepReport();
