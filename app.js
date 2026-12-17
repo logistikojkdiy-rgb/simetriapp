@@ -4747,48 +4747,59 @@
     ).join("");
   }
 
-  function compressImage(file, maxDim = 960, quality = 0.68) {
-    return new Promise((resolve, reject) => {
-      if (file && file.size > 10 * 1024 * 1024) {
-        return reject(new Error("Ukuran foto maksimal 10 MB."));
-      }
-      const reader = new FileReader();
-      reader.onload = () => {
-        const img = new Image();
-        img.onload = () => {
-          const encodeAt = (dim, q) => new Promise((res, rej) => {
-            let w = img.width, h = img.height;
-            if (Math.max(w, h) > dim) {
-              if (w > h) { h = Math.round((h * dim) / w); w = dim; }
-              else { w = Math.round((w * dim) / h); h = dim; }
-            }
-            const canvas = document.createElement("canvas");
-            canvas.width = w; canvas.height = h;
-            const ctx = canvas.getContext("2d");
-            ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h);
-            canvas.toBlob((blob) => {
-              if (!blob) return rej(new Error("Kompresi gagal."));
-              res({ blob, width: w, height: h, sizeKb: Math.round(blob.size / 1024), ext: "jpg", mime: "image/jpeg" });
-            }, "image/jpeg", q);
-          });
+  async function compressImage(file, maxDim = 960, quality = 0.68) {
+    if (!file) throw new Error("Berkas foto tidak ditemukan.");
+    if (file.size > 15 * 1024 * 1024) throw new Error("Ukuran foto maksimal 15 MB.");
 
-          (async () => {
-            try {
-              let out = await encodeAt(maxDim, quality);
-              if (out.blob.size > 85 * 1024) out = await encodeAt(Math.min(maxDim, 860), 0.52);
-              if (out.blob.size > 85 * 1024) out = await encodeAt(Math.min(maxDim, 720), 0.44);
-              resolve(out);
-            } catch (err) {
-              reject(err);
-            }
-          })();
-        };
-        img.onerror = () => reject(new Error("Gambar invalid."));
-        img.src = reader.result;
-      };
-      reader.onerror = () => reject(new Error("File gagal dibaca."));
-      reader.readAsDataURL(file);
-    });
+    let source = null;
+    let srcW = 0, srcH = 0;
+    let objUrl = "";
+    try {
+      if (typeof window.createImageBitmap === "function") {
+        try {
+          const bmp = await window.createImageBitmap(file);
+          source = bmp;
+          srcW = bmp.width;
+          srcH = bmp.height;
+        } catch (_) {}
+      }
+      if (!source) {
+        objUrl = URL.createObjectURL(file);
+        const img = await new Promise((resolve, reject) => {
+          const im = new Image();
+          im.onload = () => resolve(im);
+          im.onerror = () => reject(new Error("Format foto tidak didukung browser (misal HEIC/RAW). Gunakan JPG/PNG atau ambil langsung lewat Kamera."));
+          im.src = objUrl;
+        });
+        source = img;
+        srcW = img.naturalWidth || img.width;
+        srcH = img.naturalHeight || img.height;
+      }
+
+      const encodeAt = (dim, q) => new Promise((res, rej) => {
+        let w = srcW, h = srcH;
+        if (Math.max(w, h) > dim) {
+          if (w > h) { h = Math.round((h * dim) / w); w = dim; }
+          else { w = Math.round((w * dim) / h); h = dim; }
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, w, h); ctx.drawImage(source, 0, 0, w, h);
+        canvas.toBlob((blob) => {
+          if (!blob) return rej(new Error("Kompresi gagal."));
+          res({ blob, width: w, height: h, sizeKb: Math.round(blob.size / 1024), ext: "jpg", mime: "image/jpeg" });
+        }, "image/jpeg", q);
+      });
+
+      let out = await encodeAt(maxDim, quality);
+      if (out.blob.size > 85 * 1024) out = await encodeAt(Math.min(maxDim, 860), 0.52);
+      if (out.blob.size > 85 * 1024) out = await encodeAt(Math.min(maxDim, 720), 0.44);
+      return out;
+    } finally {
+      if (objUrl) URL.revokeObjectURL(objUrl);
+      if (source && typeof source.close === "function") { try { source.close(); } catch (_) {} }
+    }
   }
 
   async function handleUploadMediaSubmit(e) {
