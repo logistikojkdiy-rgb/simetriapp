@@ -5044,48 +5044,65 @@
     })();
   }
 
-  function openMeepQrGeneratorModal() {
-    const pts = state.meepPoints || [];
-    const cards = pts.map((p) => {
-      const qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=110x110&data=" + encodeURIComponent(p.kode_barcode);
-      return (
-        '<div class="qr-label-card">' +
-          '<img src="' + qrUrl + '" alt="' + esc(p.kode_barcode) + '" width="110" height="110">' +
-          '<strong class="mono" style="font-size:11px;display:block;color:var(--accent)">' + esc(p.kode_barcode) + '</strong>' +
-          '<div style="font-size:11px;font-weight:700">' + esc(p.nama_unit) + '</div>' +
-          '<div style="font-size:10px;color:var(--ink-muted)">' + esc(p.lantai) + ' · ' + esc(p.lokasi) + '</div>' +
-        '</div>'
-      );
-    }).join("");
-    openModal(
-      "Generate & Cetak Label QR Titik MEEP",
-      pts.length + " titik patroli siap ditempel di zona & perangkat.",
-      '<div class="qr-label-grid">' + cards + '</div>',
-      '<button type="button" class="btn btn-soft" data-action="close-modal">Tutup</button><button type="button" class="btn btn-primary" data-action="print-qr-labels">Cetak Label QR</button>'
+  function buildQrLabelCardHtml(p) {
+    const qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=110x110&ecc=M&margin=2&color=2b050c&data=" + encodeURIComponent(p.kode_barcode || "");
+    const techSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z"/></svg>';
+    return (
+      '<div class="qr-label-card">' +
+        '<div class="qr-sticker-head">' +
+          '<div class="qr-sticker-brand">' +
+            '<img class="qr-sticker-logo" src="https://ik.imagekit.io/logojkdiy/SIMETRI%20(2).png" alt="Logo SIMETRI">' +
+            '<div class="qr-sticker-brand-txt"><strong>SIMETRI</strong><span>Kantor OJK DIY</span></div>' +
+          '</div>' +
+          '<span class="qr-sticker-role">' + techSvg + '<span>MEEP</span></span>' +
+        '</div>' +
+        '<div class="qr-sticker-body">' +
+          '<div class="qr-sticker-frame">' +
+            '<img src="' + qrUrl + '" alt="QR ' + esc(p.kode_barcode) + '" width="90" height="90">' +
+          '</div>' +
+          '<span class="qr-sticker-scan-tag">Pindai QR Ceklis MEEP</span>' +
+          '<table class="qr-sticker-table">' +
+            '<tbody>' +
+              '<tr><th>Kode Titik</th><td class="mono">' + esc(p.kode_barcode) + '</td></tr>' +
+              '<tr><th>Nama Unit</th><td>' + esc(p.nama_unit) + '</td></tr>' +
+              '<tr><th>Lantai / Zona</th><td>' + esc((p.lantai || "-") + " · " + (p.lokasi || "-")) + '</td></tr>' +
+              '<tr><th>Formulir</th><td>' + esc(cleanLabel(p.kategori_kode || "-")) + '</td></tr>' +
+            '</tbody>' +
+          '</table>' +
+        '</div>' +
+      '</div>'
     );
   }
 
-  function printQrLabels() {
+  function openMeepQrGeneratorModal() {
     const pts = state.meepPoints || [];
-    $("printArea").innerHTML =
+    const cards = pts.map(buildQrLabelCardHtml).join("");
+    openModal(
+      "Generate & Cetak Stiker QR Titik MEEP",
+      pts.length + " label titik patroli beridentitas SIMETRI siap ditempel & dipindai petugas.",
+      '<div class="qr-label-grid">' + cards + '</div>',
+      '<button type="button" class="btn btn-soft" data-action="close-modal">Tutup</button><button type="button" class="btn btn-primary" data-action="print-qr-labels">Cetak Stiker QR</button>',
+      true
+    );
+  }
+
+  async function printQrLabels() {
+    const pts = state.meepPoints || [];
+    const html =
       '<article class="dbr-paper">' +
-        '<h2>LABEL QR TITIK PATROLI MEEP</h2>' +
-        '<h3>KANTOR OJK DAERAH ISTIMEWA YOGYAKARTA</h3>' +
-        '<div class="qr-label-grid" style="margin-top:14px">' +
-          pts.map((p) => {
-            const qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=110x110&data=" + encodeURIComponent(p.kode_barcode);
-            return (
-              '<div class="qr-label-card">' +
-                '<img src="' + qrUrl + '" alt="' + esc(p.kode_barcode) + '" width="110" height="110">' +
-                '<strong class="mono" style="font-size:11px;display:block">' + esc(p.kode_barcode) + '</strong>' +
-                '<div style="font-size:11px;font-weight:700">' + esc(p.nama_unit) + '</div>' +
-                '<div style="font-size:10px">' + esc(p.lantai) + ' · ' + esc(p.lokasi) + '</div>' +
-              '</div>'
-            );
-          }).join("") +
+        '<div style="display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #7d1022;padding-bottom:8px;margin-bottom:10px">' +
+          '<div style="display:flex;align-items:center;gap:10px">' +
+            '<img src="./logo-ojk.png" alt="Logo OJK" width="84" height="38" style="object-fit:contain">' +
+            '<div>' +
+              '<div style="font-size:10px;font-weight:700;color:#7d1022;letter-spacing:0.06em">SIMETRI · KANTOR OJK DAERAH ISTIMEWA YOGYAKARTA</div>' +
+              '<h2 style="text-align:left;margin:2px 0 0;font-size:14px">STIKER QR TITIK PATROLI &amp; CEKLIS MEEP</h2>' +
+            '</div>' +
+          '</div>' +
+          '<span style="font-size:10px;color:#52525b;font-weight:600">' + pts.length + ' Titik Siap Tempel</span>' +
         '</div>' +
+        '<div class="qr-label-grid">' + pts.map(buildQrLabelCardHtml).join("") + '</div>' +
       '</article>';
-    window.print();
+    await waitAndPrint(html);
   }
 
   async function verifyMeepInspection(id, status) {
