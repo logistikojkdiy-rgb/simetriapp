@@ -139,6 +139,7 @@
     meepRencana: [],
     arsipPdfList: [],
     meepPlanMonth: new Date().getMonth() + 1,
+    roomViewMode: "table",
     meepRecapViewMode: "table",
     meepTitikViewMode: "table",
     meepCatViewMode: "table",
@@ -265,6 +266,11 @@
       cancel: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>',
       download: '<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
       review: '<svg viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>',
+      assets: '<svg viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>',
+      scan: '<svg viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>',
+      dbr: '<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h6"/></svg>',
+      refresh: '<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>',
+      print: '<svg viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect width="12" height="8" x="6" y="14"/></svg>',
       del: '<svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>'
     };
     const tone = kind === "del"
@@ -273,9 +279,9 @@
         ? " tone-warn"
         : (kind === "on" || kind === "ok")
           ? " tone-ok"
-          : kind === "download"
+          : (kind === "download" || kind === "scan" || kind === "print")
             ? " tone-primary"
-            : kind === "review"
+            : (kind === "review" || kind === "dbr")
               ? " tone-info"
               : "";
     return '<button type="button" class="btn-icon-mini' + tone + '" ' + attrs + '>' + (icons[kind] || "") + '<span>' + esc(label) + '</span></button>';
@@ -1441,6 +1447,18 @@
     );
   }
 
+  function roomActionsHtml(r, isEditor, wrap) {
+    const code = esc(r.kode);
+    return (
+      '<div class="action-strip' + (wrap ? " wrap" : "") + '">' +
+        actionIconBtn("assets", 'data-action="open-room" data-code="' + code + '"', "Aset") +
+        (can("scan") ? actionIconBtn("scan", 'data-action="start-scan-room" data-code="' + code + '"', "Scan") : '') +
+        (can("dbr") ? actionIconBtn("dbr", 'data-action="open-dbr-room" data-code="' + code + '"', "DBR") : '') +
+        (isEditor ? actionIconBtn("edit", 'data-action="edit-room-modal" data-code="' + code + '"', "Edit") : '') +
+      '</div>'
+    );
+  }
+
   function viewRooms() {
     const q = state.roomQuery.toLowerCase();
     const st = state.roomStatusFilter;
@@ -1453,49 +1471,77 @@
     });
     const visible = filtered.slice(0, state.roomsLimit);
     const isEditor = state.user.peran === "super_admin" || state.user.peran === "supervisor";
+    const isTable = (state.roomViewMode || "table") === "table";
+
+    const listBodyHtml = visible.length
+      ? (isTable
+          ? '<div class="table-wrap"><table class="excel-table">' +
+              '<thead><tr><th style="width:48px">No</th><th>Kode</th><th>Nama Ruangan</th><th>Penanggung Jawab</th><th style="min-width:170px">Progres Verifikasi</th><th>Status</th><th>Aksi</th></tr></thead>' +
+              '<tbody>' +
+                visible.map((r, idx) => {
+                  const pct = Number(r.persentase || 0);
+                  const badgeCls = pct >= 100 ? "badge-ok" : pct > 0 ? "badge-warn" : "";
+                  const badgeText = pct >= 100 ? "Selesai" : pct > 0 ? "Dicek" : "Belum";
+                  return (
+                    '<tr>' +
+                      '<td>' + (idx + 1) + '</td>' +
+                      '<td class="mono" style="font-weight:700;color:var(--accent)">' + esc(r.kode) + '</td>' +
+                      '<td><strong>' + esc(r.nama) + '</strong></td>' +
+                      '<td>' + esc(r.penanggung_jawab || "-") + '</td>' +
+                      '<td>' +
+                        '<div style="display:flex;align-items:center;justify-content:space-between;font-size:11.5px;margin-bottom:4px"><span>' + Number(r.terverifikasi) + ' / ' + Number(r.total_aset) + ' aset</span><strong>' + pct + '%</strong></div>' +
+                        '<div class="progress-bar' + (pct >= 100 ? " ok" : "") + '"><span style="width:' + Math.min(pct, 100) + '%"></span></div>' +
+                      '</td>' +
+                      '<td><span class="badge ' + badgeCls + '">' + badgeText + '</span></td>' +
+                      '<td>' + roomActionsHtml(r, isEditor, false) + '</td>' +
+                    '</tr>'
+                  );
+                }).join("") +
+              '</tbody></table></div>'
+          : '<div class="grid g2">' + visible.map((r) => {
+              const pct = Number(r.persentase || 0);
+              const badgeCls = pct >= 100 ? "badge-ok" : pct > 0 ? "badge-warn" : "";
+              const badgeText = pct >= 100 ? "Selesai" : pct > 0 ? "Dicek" : "Belum";
+              return (
+                '<div class="card">' +
+                  '<div class="row-actions" style="justify-content:space-between">' +
+                    '<span class="badge ' + badgeCls + '">' + badgeText + '</span>' +
+                    '<span class="mono" style="font-size:11.5px;font-weight:700;color:var(--accent)">' + esc(r.kode) + '</span>' +
+                  '</div>' +
+                  '<h3 style="margin:8px 0 3px;font-size:14.5px">' + esc(r.nama) + '</h3>' +
+                  '<p style="margin:0 0 10px;font-size:12px;color:var(--ink-muted)">' + Number(r.terverifikasi) + ' / ' + Number(r.total_aset) + ' aset (' + pct + '%) · PJ: ' + esc(r.penanggung_jawab || "-") + '</p>' +
+                  '<div class="progress-bar' + (pct >= 100 ? " ok" : "") + '"><span style="width:' + Math.min(pct, 100) + '%"></span></div>' +
+                  '<div style="margin-top:12px">' + roomActionsHtml(r, isEditor, true) + '</div>' +
+                '</div>'
+              );
+            }).join("") + '</div>') +
+        (filtered.length > visible.length
+          ? '<div style="margin-top:14px;text-align:center"><button type="button" class="btn btn-outline" data-action="more-rooms">Muat Lebih Banyak (' + (filtered.length - visible.length) + ' lagi)</button></div>'
+          : '')
+      : '<div class="card empty-state"><h3>Ruangan tidak ditemukan</h3></div>';
 
     return (
       '<div class="toolbar">' +
-        '<input id="roomSearchInput" class="control" type="search" placeholder="Cari nama atau kode ruangan..." value="' + esc(state.roomQuery) + '">' +
-        '<select id="roomStatusSelect" class="control" style="flex:0 0 155px">' +
+        '<input id="roomSearchInput" class="control" type="search" placeholder="Cari nama, kode ruangan, atau PJ..." value="' + esc(state.roomQuery) + '">' +
+        '<select id="roomStatusSelect" class="control" style="flex:0 0 165px">' +
           '<option value="">Semua status</option>' +
-          '<option value="selesai"' + (st === "selesai" ? " selected" : "") + '>Selesai</option>' +
+          '<option value="selesai"' + (st === "selesai" ? " selected" : "") + '>Selesai (100%)</option>' +
           '<option value="berjalan"' + (st === "berjalan" ? " selected" : "") + '>Sedang Dicek</option>' +
           '<option value="belum"' + (st === "belum" ? " selected" : "") + '>Belum Dicek</option>' +
         '</select>' +
       '</div>' +
-      '<div class="section-head"><div><h2>Daftar Ruangan</h2><p>Menampilkan ' + visible.length + ' dari ' + filtered.length + ' ruangan</p></div>' +
-      '<div class="row-actions">' +
-        (isEditor ? '<button type="button" class="btn btn-primary btn-sm" data-action="route" data-page="dbr">DBR &amp; Cetak Massal</button>' : '') +
-        '<button type="button" class="btn btn-outline btn-sm" data-action="refresh">Segarkan</button>' +
-      '</div></div>' +
-      (visible.length
-        ? '<div class="grid g2">' + visible.map((r) => {
-            const pct = Number(r.persentase || 0);
-            const badgeCls = pct >= 100 ? "badge-ok" : pct > 0 ? "badge-warn" : "";
-            const badgeText = pct >= 100 ? "Selesai" : pct > 0 ? "Dicek" : "Belum";
-            return (
-              '<div class="card">' +
-                '<div class="row-actions" style="justify-content:space-between">' +
-                  '<span class="badge ' + badgeCls + '">' + badgeText + '</span>' +
-                  '<span style="font-size:11.5px;color:var(--ink-muted)">' + esc(r.kode) + '</span>' +
-                '</div>' +
-                '<h3 style="margin:8px 0 3px;font-size:14.5px">' + esc(r.nama) + '</h3>' +
-                '<p style="margin:0 0 10px;font-size:12px;color:var(--ink-muted)">' + Number(r.terverifikasi) + ' / ' + Number(r.total_aset) + ' aset (' + pct + '%) · PJ: ' + esc(r.penanggung_jawab || "-") + '</p>' +
-                '<div class="progress-bar' + (pct >= 100 ? " ok" : "") + '"><span style="width:' + Math.min(pct, 100) + '%"></span></div>' +
-                '<div class="row-actions" style="margin-top:12px">' +
-                  '<button type="button" class="btn btn-outline btn-sm" data-action="open-room" data-code="' + esc(r.kode) + '">Aset</button>' +
-                  (can("scan") ? '<button type="button" class="btn btn-primary btn-sm" data-action="start-scan-room" data-code="' + esc(r.kode) + '">Scan</button>' : '') +
-                  (can("dbr") ? '<button type="button" class="btn btn-soft btn-sm" data-action="open-dbr-room" data-code="' + esc(r.kode) + '">DBR</button>' : '') +
-                  (isEditor ? '<button type="button" class="btn btn-soft btn-sm" data-action="edit-room-modal" data-code="' + esc(r.kode) + '">Edit</button>' : '') +
-                '</div>' +
-              '</div>'
-            );
-          }).join("") + '</div>' +
-          (filtered.length > visible.length
-            ? '<div style="margin-top:14px;text-align:center"><button type="button" class="btn btn-outline" data-action="more-rooms">Muat Lebih Banyak (' + (filtered.length - visible.length) + ' lagi)</button></div>'
-            : '')
-        : '<div class="card empty-state"><h3>Ruangan tidak ditemukan</h3></div>')
+      '<div class="section-head">' +
+        '<div><h2>Daftar Ruangan</h2><p>Menampilkan ' + visible.length + ' dari ' + filtered.length + ' ruangan</p></div>' +
+        '<div class="row-actions" style="flex-wrap:wrap">' +
+          '<div class="segmented-toggle" role="group" aria-label="Mode Tampilan Ruangan">' +
+            '<button type="button" class="seg-btn' + (isTable ? " active" : "") + '" data-action="room-view-mode" data-val="table">' + ICONS.dbr + '<span>Tabel</span></button>' +
+            '<button type="button" class="seg-btn' + (!isTable ? " active" : "") + '" data-action="room-view-mode" data-val="card">' + ICONS.catalog + '<span>Kartu</span></button>' +
+          '</div>' +
+          (isEditor ? actionIconBtn("print", 'data-action="route" data-page="dbr"', "DBR & Cetak Massal") : '') +
+          actionIconBtn("refresh", 'data-action="refresh"', "Segarkan") +
+        '</div>' +
+      '</div>' +
+      listBodyHtml
     );
   }
 
@@ -8182,6 +8228,7 @@
         state.meepPhotoStaging.splice(Number(target.getAttribute("data-idx")), 1);
         return updateMeepStageUi();
       }
+      if (action === "room-view-mode") { state.roomViewMode = target.getAttribute("data-val") || "table"; return render(false); }
       if (action === "meep-recap-mode") { state.meepRecapViewMode = target.getAttribute("data-val") || "table"; return render(false); }
       if (action === "meep-cat-mode") { state.meepCatViewMode = target.getAttribute("data-val") || "table"; return render(false); }
       if (action === "meep-titik-mode") { state.meepTitikViewMode = target.getAttribute("data-val") || "table"; return render(false); }
