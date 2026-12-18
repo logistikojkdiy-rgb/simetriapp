@@ -4763,17 +4763,35 @@
           srcH = bmp.height;
         } catch (_) {}
       }
+      if (!source && typeof window.heic2any === "function") {
+        try {
+          const conv = await window.heic2any({ blob: file, toType: "image/jpeg", quality: 0.8 });
+          const jBlob = Array.isArray(conv) ? conv[0] : conv;
+          if (jBlob) {
+            objUrl = URL.createObjectURL(jBlob);
+            const img = await new Promise((resolve, reject) => {
+              const im = new Image();
+              im.onload = () => resolve(im);
+              im.onerror = () => reject(new Error("decode fail"));
+              im.src = objUrl;
+            });
+            source = img;
+            srcW = img.naturalWidth || img.width;
+            srcH = img.naturalHeight || img.height;
+          }
+        } catch (_) {}
+      }
       if (!source) {
-        objUrl = URL.createObjectURL(file);
-        const img = await new Promise((resolve, reject) => {
-          const im = new Image();
-          im.onload = () => resolve(im);
-          im.onerror = () => reject(new Error("Format foto tidak didukung browser (misal HEIC/RAW). Gunakan JPG/PNG atau ambil langsung lewat Kamera."));
-          im.src = objUrl;
-        });
-        source = img;
-        srcW = img.naturalWidth || img.width;
-        srcH = img.naturalHeight || img.height;
+        const extMatch = String(file.name || "").match(/\.([a-z0-9]+)$/i);
+        const ext = extMatch ? extMatch[1].toLowerCase() : "jpg";
+        return {
+          blob: file,
+          width: 0,
+          height: 0,
+          sizeKb: Math.max(1, Math.round(file.size / 1024)),
+          ext,
+          mime: file.type || "image/jpeg"
+        };
       }
 
       const encodeAt = (dim, q) => new Promise((res, rej) => {
